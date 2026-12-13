@@ -1,68 +1,70 @@
 # AI Pronunciation Coach
 
-A local English read-aloud coach powered exclusively by
-[Pronunciada](https://github.com/moglearn/pronunciada). The browser records or accepts a short
-sentence, scores it locally, and colors each word green, yellow, or red from Pronunciada's
-acceptance probability.
+An English read-aloud app. Learners record a sentence, get a pronunciation score and word-level
+feedback, and track progress across attempts.
 
-Pronunciada's code is Apache-2.0, while its bundled language data keeps the source licences
-documented upstream. Its downloaded ZIPA model is CC BY 4.0. Keep the attributions in
-`THIRD_PARTY_NOTICES.md` when distributing the application or model.
+| Component | Role |
+| --- | --- |
+| [`frontend/`](frontend/) | React and TypeScript app for recording, practice, and progress. Vite proxies requests to Django. |
+| [`web/`](src/pronunciation_coach/web/) | Django Ninja API, OpenID Connect sign-in, and Django Admin for publishing reading material. |
+| [`src/pronunciation_coach/`](src/pronunciation_coach/) | In-memory audio processing and CPU scoring with the pinned English int8 Pronunciada model. |
+| [`compose.yaml`](compose.yaml) | Local PostgreSQL for accounts, reading revisions, and scored attempts. |
 
-## Requirements
+## Run locally
 
-- Python 3.11 or newer
-- [uv](https://docs.astral.sh/uv/)
-
-## Run the UI
-
-```bash
-uv sync --all-groups --extra ui
-uv run pronunciation-coach-ui
-```
-
-Open `http://127.0.0.1:7860`. The first analysis downloads Pronunciada's approximately 71 MB
-English int8 model; later analyses run locally. The application does not retain a copy of
-recordings or uploads after processing. Gradio may use its managed temporary upload area while
-receiving and decoding browser audio; no recording is written to the project.
-
-The current policy uses Pronunciada strictness `0.75`:
-
-- red: acceptance probability below `0.5`;
-- yellow: acceptance probability from `0.5` to below `0.8`;
-- green: acceptance probability `0.8` or higher.
-
-The technical panel contains only model timing, Pronunciada model and scoring settings, word
-acceptance probabilities, and per-phone expected/heard probabilities.
-
-## Analyze one file
+Install Python 3.11 or newer, `uv`, Node.js 22.12 or newer, and Docker Compose. Run from the
+repository root.
 
 ```bash
-uv run pronunciation-coach-audio \
-  --prompt thought-about-it \
-  --audio recording.wav
+docker compose up --wait db
+uv sync --locked --extra web
+export DJANGO_DEBUG=1 PGPASSWORD=local-dev
+uv run --no-sync python -m pronunciation_coach.web migrate
+uv run --no-sync python -m pronunciation_coach.web seed_reading_library
+uv run --no-sync python -m pronunciation_coach.web runserver 127.0.0.1:8000
 ```
 
-## Pronunciada benchmarks
-
-The maintainer release suite contains human-corpus accuracy and performance checks. UI navigation
-and audio non-retention are covered by the automated test suite. SpeechOcean requires the optional
-`benchmark` dependency. L2-ARCTIC v5.0 must be
-available locally at `l2arctic_release_v5.0/`; neither corpus is redistributed by this project.
+In a second terminal at the repository root, start React.
 
 ```bash
-uv sync --all-groups --extra benchmark
-uv run pronunciation-coach-benchmark evaluate-corpora
-uv run pronunciation-coach-benchmark evaluate-performance \
-  --audio /path/to/reference-recording.wav \
-  --prompt <matching-prompt-id>
+npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
-The performance command accepts any local recording that matches its prompt. Use `--overwrite`
-to replace an existing report. Release benchmarks always use the frozen int8 model configuration.
+Open `http://localhost:5173`. Sign in to score recordings and save practice. The first scoring
+request downloads the model if it is missing from the cache.
 
-## Checks
+### Learner sign-in
+
+For learner sign-in, register a confidential OpenID Connect client using the authorization code
+flow with PKCE and the callback `http://localhost:5173/accounts/oidc/coach/login/callback/`.
+For Google, create a Web application OAuth client and put its credentials in a `.env` file at the
+repository root.
+
+```dotenv
+COACH_OIDC_ISSUER=https://accounts.google.com
+COACH_OIDC_CLIENT_ID=your-client-id
+COACH_OIDC_CLIENT_SECRET=your-client-secret
+```
+
+Start or restart Django with `--env-file .env` to load these settings.
 
 ```bash
-make check
+DJANGO_DEBUG=1 PGPASSWORD=local-dev \
+  uv run --no-sync --env-file .env \
+  python -m pronunciation_coach.web runserver 127.0.0.1:8000
 ```
+
+Reload `http://localhost:5173` and select **Sign in**.
+
+### Local staff sign-in
+
+For local testing and library management, create a staff account and sign in at
+`http://localhost:5173/admin/`. The session also works in the learner app.
+
+```bash
+DJANGO_DEBUG=1 PGPASSWORD=local-dev \
+  uv run --no-sync python -m pronunciation_coach.web createsuperuser
+```
+
+Distribution attributions are in the [third-party notices](THIRD_PARTY_NOTICES.md).

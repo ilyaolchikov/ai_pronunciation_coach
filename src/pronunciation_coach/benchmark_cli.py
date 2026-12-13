@@ -19,7 +19,6 @@ from pronunciation_coach.pronunciada_analysis import (
     ZIPA_REVISION,
 )
 from pronunciation_coach.pronunciada_benchmark import (
-    create_scorer,
     evaluate_l2arctic,
     evaluate_speechocean_final,
 )
@@ -28,10 +27,11 @@ from pronunciation_coach.runtime import get_analyzer
 DEFAULT_FINAL_MANIFEST = Path("benchmarks/manifests/final-test-v1.json")
 DEFAULT_L2ARCTIC_ROOT = Path("l2arctic_release_v5.0")
 DEFAULT_L2ARCTIC_MANIFEST = Path("benchmarks/manifests/l2arctic-speakers-v1.json")
-DEFAULT_CORPORA_REPORT = Path("benchmarks/reports/pronunciada-corpora-v1.json")
-DEFAULT_SPEECHOCEAN_REPORT = Path("benchmark-data/pronunciada-speechocean-final-v1.json")
-DEFAULT_L2ARCTIC_REPORT = Path("benchmark-data/pronunciada-l2arctic-v1.json")
-DEFAULT_PERFORMANCE_REPORT = Path("benchmarks/reports/performance-v1.json")
+DEFAULT_REPORT_DIR = Path("benchmark-data")
+DEFAULT_CORPORA_REPORT = DEFAULT_REPORT_DIR / "pronunciada-corpora-v1.json"
+DEFAULT_SPEECHOCEAN_REPORT = DEFAULT_REPORT_DIR / "pronunciada-speechocean-final-v1.json"
+DEFAULT_L2ARCTIC_REPORT = DEFAULT_REPORT_DIR / "pronunciada-l2arctic-v1.json"
+DEFAULT_PERFORMANCE_REPORT = DEFAULT_REPORT_DIR / "performance-v1.json"
 
 
 def _add_scorer_arguments(parser: argparse.ArgumentParser) -> None:
@@ -66,7 +66,18 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    arguments = build_parser().parse_args(argv)
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    if not arguments.overwrite:
+        outputs: list[Path] = [arguments.output]
+        if arguments.command == "evaluate-corpora":
+            outputs.extend([arguments.speechocean_output, arguments.l2arctic_output])
+        for path in outputs:
+            if path.exists() or path.is_symlink():
+                parser.error(
+                    f"Report already exists at {path}. Choose another path or use --overwrite."
+                )
+
     if arguments.command == "evaluate-performance":
         get_analyzer.cache_clear()
         report = measure_release_performance(
@@ -80,11 +91,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         _write_json(arguments.output, report, arguments.overwrite)
         print(json.dumps({"metrics": report["metrics"], "report": str(arguments.output)}, indent=2))
         return 0
-    scorer = create_scorer(
+    scorer = get_analyzer(
         arguments.pronunciada_cache,
         precision=PRECISION,
         threads=arguments.threads,
-    )
+    ).scorer
     speechocean = evaluate_speechocean_final(
         scorer,
         load_heldout_manifest(arguments.speechocean_manifest),
@@ -132,10 +143,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _write_json(path: Path, value: dict[str, Any], overwrite: bool) -> None:
-    if path.exists() and not overwrite:
-        raise FileExistsError(f"Refusing to overwrite experiment artifact: {path}")
+    payload = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with path.open("w" if overwrite else "x", encoding="utf-8") as output:
+        output.write(payload)
 
 
 def _runtime_provenance() -> dict[str, str]:

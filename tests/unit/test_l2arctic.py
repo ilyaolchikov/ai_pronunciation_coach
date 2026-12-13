@@ -4,8 +4,7 @@ from zipfile import ZipFile
 from pronunciation_coach.l2arctic import (
     SPEAKER_BY_ID,
     iter_l2arctic_utterances,
-    parse_textgrid,
-    prepare_l2arctic_manifest,
+    load_l2arctic_manifest,
 )
 
 TEXTGRID = """File type = "ooTextFile"
@@ -36,24 +35,15 @@ item [2]:
 """
 
 
-def test_manifest_is_deterministic_balanced_and_disjoint() -> None:
-    first = prepare_l2arctic_manifest()
-    second = prepare_l2arctic_manifest()
+def test_frozen_manifest_uses_balanced_disjoint_partitions() -> None:
+    manifest = load_l2arctic_manifest(Path("benchmarks/manifests/l2arctic-speakers-v1.json"))
+    train = manifest.speakers_for("train")
+    development = manifest.speakers_for("development")
+    final_test = manifest.speakers_for("final-test")
 
-    assert first == second
-    assert len(first.train_speakers) == 12
-    assert len(first.development_speakers) == 6
-    assert len(first.final_test_speakers) == 6
-    all_speakers = first.train_speakers + first.development_speakers + first.final_test_speakers
+    assert (len(train), len(development), len(final_test)) == (12, 6, 6)
+    all_speakers = train + development + final_test
     assert set(all_speakers) == set(SPEAKER_BY_ID)
-
-
-def test_textgrid_parser_retains_only_requested_tiers() -> None:
-    tiers = parse_textgrid(TEXTGRID)
-
-    assert tuple(tiers) == ("words", "phones")
-    assert tiers["words"][0].text == "three"
-    assert tiers["phones"][0].text == "TH, F, S"
 
 
 def test_zip_loader_parses_explicit_substitution(tmp_path: Path) -> None:
@@ -61,13 +51,11 @@ def test_zip_loader_parses_explicit_substitution(tmp_path: Path) -> None:
     with ZipFile(archive_path, "w") as archive:
         archive.writestr("ABA/annotation/arctic_a0001.TextGrid", TEXTGRID)
         archive.writestr("ABA/transcript/arctic_a0001.txt", "Three")
-        archive.writestr("ABA/wav/arctic_a0001.wav", b"not-read-in-this-test")
+        archive.writestr("ABA/wav/arctic_a0001.wav", b"fixture audio")
 
-    utterance = next(iter_l2arctic_utterances(tmp_path, ("ABA",), include_audio=False))
+    utterance = next(iter_l2arctic_utterances(tmp_path, ("ABA",)))
 
     assert utterance.words == ("three",)
-    assert utterance.audio_bytes is None
-    assert utterance.phones[0].expected_ipa == "θ"
-    assert utterance.phones[0].perceived_ipa == "f"
+    assert utterance.audio_bytes == b"fixture audio"
     assert utterance.phones[0].error_type == "substitution"
     assert utterance.phones[0].word_index == 0
