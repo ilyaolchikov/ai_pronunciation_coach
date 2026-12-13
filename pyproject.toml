@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pronunciation-coach"
-version = "0.2.0"
+version = "0.3.0"
 description = "A local-first, evidence-based English pronunciation coach"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,26 +19,32 @@ dependencies = [
 [project.scripts]
 pronunciation-coach-audio = "pronunciation_coach.audio_cli:main"
 pronunciation-coach-benchmark = "pronunciation_coach.benchmark_cli:main"
-pronunciation-coach-ui = "pronunciation_coach.ui:main"
 
 [project.optional-dependencies]
 benchmark = [
     "datasets>=3.2,<5",
 ]
-ui = [
-    "gradio>=6.32,<7",
+web = [
+    "django>=5.2.20,<5.3",
+    "django-allauth[socialaccount]>=65.23,<66",
+    "django-ninja>=1.4,<2",
+    "psycopg[binary]>=3.2,<4",
 ]
 
 [dependency-groups]
 dev = [
+    "django-stubs>=5.2,<5.3",
     "pyright>=1.1.400",
     "pytest>=8.3",
-    "pytest-cov>=6.0",
     "ruff>=0.11",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pronunciation_coach"]
+exclude = [
+    "/src/pronunciation_coach/web/**/tests.py",
+    "/src/pronunciation_coach/web/**/test_*.py",
+]
 
 [tool.hatch.build.targets.wheel.shared-data]
 "THIRD_PARTY_NOTICES.md" = "share/doc/pronunciation-coach/THIRD_PARTY_NOTICES.md"

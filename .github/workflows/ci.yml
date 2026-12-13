@@ -16,10 +16,21 @@ jobs:
   checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: pronunciation_coach
+          POSTGRES_USER: pronunciation_coach
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pronunciation_coach -d pronunciation_coach"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      HF_DATASETS_OFFLINE: "1"
-      HF_HUB_OFFLINE: "1"
-      RUN_MODEL_TESTS: "0"
+      PGPASSWORD: ci-only
+      DJANGO_SECRET_KEY: ci-only-django-test-key
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,17 +43,12 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      - name: Install locked dependencies
-        run: uv sync --extra benchmark --extra ui --group dev --locked
+      - name: Install Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
 
-      - name: Check formatting
-        run: uv run --no-sync ruff format --check .
-
-      - name: Lint
-        run: uv run --no-sync ruff check .
-
-      - name: Type check
-        run: uv run --no-sync pyright
-
-      - name: Test without model or dataset access
-        run: uv run --no-sync pytest -m "not model"
+      - name: Run repository checks
+        run: make check

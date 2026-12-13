@@ -80,14 +80,37 @@ class WordResult(ContractModel):
     phones: tuple[PhoneResult, ...]
 
 
+class SentenceScores(ContractModel):
+    acceptance_probability: float = Field(ge=0.0, le=1.0)
+    practice_score: float = Field(ge=0.0, le=10.0)
+    accuracy: float | None = Field(default=None, ge=0.0, le=1.0)
+    fluency: float | None = Field(default=None, ge=0.0, le=1.0)
+    completeness: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class CoachingTip(ContractModel):
+    text: str = Field(min_length=1)
+    word: str | None = None
+    expected: str | None = None
+    heard: str | None = None
+
+
+class AudioQuality(ContractModel):
+    retry_recommended: bool = False
+    issues: tuple[str, ...] = ()
+
+
 class AnalysisResult(ContractModel):
-    schema_version: Literal["2.0"] = "2.0"
+    schema_version: Literal["2.1"] = "2.1"
     prompt_id: str
     prompt_catalogue_version: int = Field(ge=1)
     expected_text: str
     audio: AudioMetadata
     model: ModelMetadata
     scoring: ScoringSettings
+    sentence: SentenceScores
     words: tuple[WordResult, ...]
+    coaching: tuple[CoachingTip, ...] = ()
+    audio_quality: AudioQuality = Field(default_factory=AudioQuality)
     limitations: tuple[str, ...]
     warnings: tuple[str, ...] = ()

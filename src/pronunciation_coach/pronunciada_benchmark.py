@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from importlib import import_module
@@ -23,8 +22,6 @@ from pronunciation_coach.pronunciada_analysis import (
     REVIEW_ACCEPTANCE_THRESHOLD,
     STRICTNESS,
     WARNING_ACCEPTANCE_THRESHOLD,
-    pin_pronunciada_download_revision,
-    verify_pronunciada_assets,
 )
 
 
@@ -46,17 +43,6 @@ class _Dataset(Protocol):
     def __len__(self) -> int: ...
 
     def __getitem__(self, index: int) -> object: ...
-
-
-def create_scorer(cache_dir: Path, *, precision: str, threads: int) -> PronunciadaScorer:
-    """Load one scorer for a complete benchmark run."""
-    os.environ["PRONUNCIADA_CACHE"] = str(cache_dir.resolve())
-    pin_pronunciada_download_revision()
-    scorer_module = import_module("pronunciada.scorer")
-    scorer_type: Any = scorer_module.Scorer
-    scorer = cast(PronunciadaScorer, scorer_type("en", precision=precision, threads=threads))
-    verify_pronunciada_assets(cache_dir, precision)
-    return scorer
 
 
 def evaluate_speechocean_final(
@@ -147,10 +133,8 @@ def evaluate_l2arctic(
         completed: list[dict[str, Any]] = []
         failures: list[dict[str, str]] = []
         speakers = manifest.speakers_for(partition)
-        for utterance in iter_l2arctic_utterances(dataset_root, speakers, include_audio=True):
+        for utterance in iter_l2arctic_utterances(dataset_root, speakers):
             try:
-                if utterance.audio_bytes is None:
-                    raise ValueError("L2-ARCTIC audio was not loaded")
                 truth = {
                     phone.word_index
                     for phone in utterance.phones

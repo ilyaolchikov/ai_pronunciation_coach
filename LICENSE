@@ -20,52 +20,25 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Dataset-derived benchmark artifacts
------------------------------------
+Benchmark attributions
+----------------------
 
-The MIT License above applies to original software and documentation in this
-repository. It does not relicense dataset-derived material in these benchmark
-artifacts.
+MIT covers this repository's original software and documentation. The benchmark
+manifests select and partition corpus data. Dataset-derived material in
+benchmarks/reports/pronunciada-corpora-v1.json and both release-pronunciada-v1
+reports (.json and .md) follows the licence of its source corpus.
 
-SpeechOcean762-derived material:
+SpeechOcean762-derived material in benchmarks/manifests/final-test-v1.json and
+the SpeechOcean762 sections of those reports is CC BY 4.0.
+Junbo Zhang, Zhiwen Zhang, Yongqing Wang, Zhiyong Yan, Qiong Song, Yukai Huang,
+Ke Li, Daniel Povey, and Yujun Wang.
+https://www.openslr.org/101/ · https://creativecommons.org/licenses/by/4.0/
 
-- benchmarks/manifests/final-test-v1.json
-- the SpeechOcean sections of benchmarks/reports/pronunciada-corpora-v1.json
-- the SpeechOcean sections of benchmarks/reports/release-pronunciada-v1.json
-- the SpeechOcean sections of benchmarks/reports/release-pronunciada-v1.md
-
-SpeechOcean762 is licensed under Creative Commons Attribution 4.0
-International: https://creativecommons.org/licenses/by/4.0/
-
-Required attribution:
-
-Junbo Zhang, Zhiwen Zhang, Yongqing Wang, Zhiyong Yan, Qiong Song,
-Yukai Huang, Ke Li, Daniel Povey, and Yujun Wang,
-"speechocean762: An Open-Source Non-native English Speech Corpus For
-Pronunciation Assessment," Interspeech 2021.
-https://www.openslr.org/101/
-
-L2-ARCTIC-derived material:
-
-- benchmarks/manifests/l2arctic-speakers-v1.json
-- the L2-ARCTIC sections of benchmarks/reports/pronunciada-corpora-v1.json
-- benchmarks/reports/performance-v1.json
-- the L2-ARCTIC sections of benchmarks/reports/release-pronunciada-v1.json
-- the L2-ARCTIC sections of benchmarks/reports/release-pronunciada-v1.md
-
-This material is distributed for non-commercial use under the L2-ARCTIC corpus
-terms, Creative Commons Attribution-NonCommercial 4.0 International:
+L2-ARCTIC-derived material in benchmarks/manifests/l2arctic-speakers-v1.json,
+benchmarks/reports/performance-v1.json, and the L2-ARCTIC sections of the shared
+reports is CC BY-NC 4.0.
+Guanlong Zhao, Sinem Sonsaat, Alif Silpachai, Ivana Lucic, Evgeny
+Chukharev-Hudilainen, John Levis, and Ricardo Gutierrez-Osuna.
+https://psi.engr.tamu.edu/l2-arctic-corpus/
+https://doi.org/10.21437/Interspeech.2018-1110
 https://creativecommons.org/licenses/by-nc/4.0/
-
-Required attribution:
-
-Guanlong Zhao, Sinem Sonsaat, Alif Silpachai, Ivana Lucic,
-Evgeny Chukharev-Hudilainen, John Levis, and Ricardo Gutierrez-Osuna,
-"L2-ARCTIC: A Non-native English Speech Corpus," Interspeech 2018,
-https://doi.org/10.21437/Interspeech.2018-1110.
-
-Other third-party material
---------------------------
-
-This license does not relicense third-party datasets, model weights, software,
-or other dependencies. Their respective licenses and terms continue to apply.
