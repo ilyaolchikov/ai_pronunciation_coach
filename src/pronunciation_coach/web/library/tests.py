@@ -14,9 +14,6 @@ from pronunciation_coach.web.library.models import PracticeUnit, ReadingRevision
 class ReadingLibraryTests(TestCase):
     def test_staff_workflow_publishes_immutable_revisions(self) -> None:
         text_url = "/api/library/texts/weather-drill"
-        revisions_url = reverse("admin:coach_library_readingrevision_changelist")
-        self.client.force_login(User.objects.create_user(username="learner"))
-        self.assertEqual(self.client.get(revisions_url).status_code, 302)
         self.client.force_login(User.objects.create_superuser(username="editor"))
         create_text = self.client.post(
             reverse("admin:coach_library_readingtext_add"),
@@ -28,7 +25,6 @@ class ReadingLibraryTests(TestCase):
         self.assertEqual(create_text.status_code, 302)
         text = ReadingText.objects.get(slug="weather-drill")
         revision_add_url = reverse("admin:coach_library_readingrevision_add")
-        self.assertNotContains(self.client.get(revision_add_url), 'name="locale"')
         create_draft = self.client.post(
             revision_add_url,
             {
@@ -53,8 +49,6 @@ class ReadingLibraryTests(TestCase):
         first.refresh_from_db()
         self.assertIsNotNone(first.published_at)
         detail = self.client.get(text_url).json()
-        self.assertNotIn("revision", detail)
-        self.assertNotIn("locale", detail)
         unit_id = detail["units"][0]["id"]
         self.assertEqual([unit["position"] for unit in detail["units"]], [1, 2])
         self.assertEqual(

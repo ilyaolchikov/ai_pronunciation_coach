@@ -11,7 +11,7 @@ from django.test import Client, TestCase, override_settings
 
 from pronunciation_coach.config import MAX_AUDIO_BYTES
 from pronunciation_coach.schemas import AnalysisResult
-from pronunciation_coach.web.accounts.models import User
+from pronunciation_coach.web.accounts.models import Profile, User
 from pronunciation_coach.web.library.models import PracticeUnit, ReadingRevision, ReadingText
 from pronunciation_coach.web.library.services import copy_published_revision, publish_revision
 from pronunciation_coach.web.practice.models import Attempt, AttemptPhone, AttemptWord
@@ -214,7 +214,8 @@ class SavedPracticeTests(TestCase):
         details = self.client.get(f"/api/practice/units/{self.unit.pk}").json()
         self.assertEqual(details["reference_audio_url"], "https://example.test/throws.wav")
 
-    def test_unclear_recordings_stay_out_of_history_and_delete_cascades(self) -> None:
+    def test_unclear_recordings_stay_out_of_history_and_account_deletion_cascades(self) -> None:
+        Profile.objects.create(user=self.user)
         self.client.force_login(self.user)
         with patch("pronunciation_coach.web.api.get_analyzer") as analyzer:
             analyze = analyzer.return_value.analyze_text
@@ -226,8 +227,12 @@ class SavedPracticeTests(TestCase):
             self.assertFalse(Attempt.objects.exists())
             analyze.return_value = result()
             self.assertEqual(self.submit(uuid4()).status_code, 200)
+        self.assertEqual(self.client.delete("/api/me").status_code, 403)
         delete = self.client.delete("/api/me", headers={"X-CSRFToken": self.token()})
         self.assertEqual(delete.status_code, 204)
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        self.assertFalse(Profile.objects.filter(user=self.user).exists())
+        self.assertIs(self.client.get("/api/auth/config").json()["signed_in"], False)
         self.assertFalse(Attempt.objects.exists())
         self.assertFalse(AttemptWord.objects.exists())
         self.assertFalse(AttemptPhone.objects.exists())

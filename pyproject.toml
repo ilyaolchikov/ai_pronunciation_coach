@@ -22,7 +22,7 @@ pronunciation-coach-benchmark = "pronunciation_coach.benchmark_cli:main"
 
 [project.optional-dependencies]
 benchmark = [
-    "datasets>=3.2,<5",
+    "datasets>=5.0.1,<6",
 ]
 web = [
     "django>=5.2.20,<5.3",

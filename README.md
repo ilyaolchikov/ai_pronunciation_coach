@@ -31,16 +31,36 @@ npm --prefix frontend ci
 npm --prefix frontend run dev
 ```
 
-Open `http://127.0.0.1:5173`. Sign in to score recordings and save practice. The first scoring
+Open `http://localhost:5173`. Sign in to score recordings and save practice. The first scoring
 request downloads the model if it is missing from the cache.
 
+### Learner sign-in
+
 For learner sign-in, register a confidential OpenID Connect client using the authorization code
-flow with PKCE and the callback `http://127.0.0.1:5173/accounts/oidc/coach/login/callback/`.
-Before starting Django, set `COACH_OIDC_ISSUER` to the provider’s HTTPS issuer and set
-`COACH_OIDC_CLIENT_ID` and `COACH_OIDC_CLIENT_SECRET`.
+flow with PKCE and the callback `http://localhost:5173/accounts/oidc/coach/login/callback/`.
+For Google, create a Web application OAuth client and put its credentials in a `.env` file at the
+repository root.
+
+```dotenv
+COACH_OIDC_ISSUER=https://accounts.google.com
+COACH_OIDC_CLIENT_ID=your-client-id
+COACH_OIDC_CLIENT_SECRET=your-client-secret
+```
+
+Start or restart Django with `--env-file .env` to load these settings.
+
+```bash
+DJANGO_DEBUG=1 PGPASSWORD=local-dev \
+  uv run --no-sync --env-file .env \
+  python -m pronunciation_coach.web runserver 127.0.0.1:8000
+```
+
+Reload `http://localhost:5173` and select **Sign in**.
+
+### Local staff sign-in
 
 For local testing and library management, create a staff account and sign in at
-`http://127.0.0.1:5173/admin/`. The session also works in the learner app.
+`http://localhost:5173/admin/`. The session also works in the learner app.
 
 ```bash
 DJANGO_DEBUG=1 PGPASSWORD=local-dev \

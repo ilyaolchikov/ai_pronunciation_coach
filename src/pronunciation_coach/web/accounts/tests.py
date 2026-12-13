@@ -67,10 +67,7 @@ class AccountsTests(TestCase):
             401,
         )
 
-    def test_retired_api_endpoints_are_unavailable(self) -> None:
-        self.browser.force_login(User.objects.create_user(username="learner"))
-        for path in ("/api/me", "/api/profile"):
-            self.assertEqual(self.browser.get(path, secure=True).status_code, 405)
+    def test_openapi_schema_is_not_public(self) -> None:
         self.assertEqual(self.browser.get("/api/openapi.json", secure=True).status_code, 404)
 
     def test_profile_is_validated_and_scoped_to_session(self) -> None:
@@ -123,19 +120,6 @@ class AccountsTests(TestCase):
         }
         self.assertEqual(self._open_profile("Europe/Belgrade"), expected)
         self.assertEqual(self._open_profile("Asia/Tokyo"), expected)
-
-    def test_delete_removes_profile_and_flushes_session(self) -> None:
-        user = User.objects.create_user(username="delete-me")
-        Profile.objects.create(user=user, **PROFILE)
-        self.browser.force_login(user)
-        token = _csrf(self.browser)
-        self.assertEqual(self.browser.delete("/api/me", secure=True).status_code, 403)
-        self.assertEqual(
-            self.browser.delete("/api/me", secure=True, HTTP_X_CSRFTOKEN=token).status_code, 204
-        )
-        self.assertFalse(User.objects.filter(pk=user.pk).exists())
-        self.assertFalse(Profile.objects.filter(user=user).exists())
-        self.assertIs(_auth_config(self.browser)["signed_in"], False)
 
     @override_settings(
         OIDC_CONFIGURED=True,

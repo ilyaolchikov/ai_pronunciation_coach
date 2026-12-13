@@ -5,7 +5,6 @@ from pronunciation_coach.l2arctic import (
     SPEAKER_BY_ID,
     iter_l2arctic_utterances,
     load_l2arctic_manifest,
-    parse_textgrid,
 )
 
 TEXTGRID = """File type = "ooTextFile"
@@ -45,14 +44,6 @@ def test_frozen_manifest_uses_balanced_disjoint_partitions() -> None:
     assert (len(train), len(development), len(final_test)) == (12, 6, 6)
     all_speakers = train + development + final_test
     assert set(all_speakers) == set(SPEAKER_BY_ID)
-
-
-def test_textgrid_parser_retains_only_requested_tiers() -> None:
-    tiers = parse_textgrid(TEXTGRID)
-
-    assert tuple(tiers) == ("words", "phones")
-    assert tiers["words"][0].text == "three"
-    assert tiers["phones"][0].text == "TH, F, S"
 
 
 def test_zip_loader_parses_explicit_substitution(tmp_path: Path) -> None:

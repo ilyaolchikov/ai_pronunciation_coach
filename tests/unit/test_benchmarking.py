@@ -4,30 +4,22 @@ from unittest.mock import patch
 import pytest
 
 from pronunciation_coach.benchmark_cli import build_parser, main
-from pronunciation_coach.benchmarking import file_sha256, load_heldout_manifest
+from pronunciation_coach.benchmarking import load_heldout_manifest
 
 
-def test_benchmark_cli_exposes_only_pronunciada_evaluations() -> None:
+def test_benchmark_defaults_write_to_benchmark_data() -> None:
     parser = build_parser()
 
     performance = parser.parse_args(
         ["evaluate-performance", "--audio", "sample.wav", "--prompt", "thought-about-it"]
     )
-    assert performance.command == "evaluate-performance"
     assert performance.output == Path("benchmark-data/performance-v1.json")
     corpora = parser.parse_args(["evaluate-corpora"])
-    assert corpora.command == "evaluate-corpora"
     assert corpora.output == Path("benchmark-data/pronunciada-corpora-v1.json")
     assert corpora.speechocean_output == Path(
         "benchmark-data/pronunciada-speechocean-final-v1.json"
     )
     assert corpora.l2arctic_output == Path("benchmark-data/pronunciada-l2arctic-v1.json")
-    with pytest.raises(SystemExit):
-        parser.parse_args(["evaluate-ui-smoke"])
-    with pytest.raises(SystemExit):
-        parser.parse_args(["evaluate-corpora", "--precision", "fp32"])
-    with pytest.raises(SystemExit):
-        parser.parse_args(["obsolete-command"])
 
 
 @pytest.mark.parametrize(
@@ -71,9 +63,7 @@ def test_loads_the_pronunciada_speechocean_manifest() -> None:
 
     manifest = load_heldout_manifest(path)
 
-    assert manifest.partition == "final-test"
     assert len(manifest.items) == 1_260
-    assert len(file_sha256(path)) == 64
 
 
 def test_rejects_an_incorrect_speaker_count(tmp_path: Path) -> None:

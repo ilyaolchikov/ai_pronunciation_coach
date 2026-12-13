@@ -231,27 +231,29 @@ def test_fallback_describes_repeated_rejected_sounds_in_plain_english() -> None:
     assert tip.expected == "dʒ"
 
 
-def test_runtime_reports_invalid_cached_assets_as_model_unavailable(
+def test_runtime_reports_unpinned_assets_as_model_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runtime.get_analyzer.cache_clear()
+    model_dir = tmp_path / "models" / "zipa-small-crctc-500k"
+    model_dir.mkdir(parents=True)
+    model = model_dir / "model.int8.emb-enc0-enc1-enc2-enc3-enc4-enc5-final.onnx"
+    model.with_suffix(model.suffix + ".json").write_text(
+        json.dumps({"source_sha256": "0" * 64}), encoding="utf-8"
+    )
 
     def fake_create(*, precision: str, threads: int) -> PronunciadaAnalyzer:
         del precision, threads
         return PronunciadaAnalyzer(FakeScorer(), "test")
 
     monkeypatch.setattr(runtime.PronunciadaAnalyzer, "create", fake_create)
-
-    def reject_assets(_cache_dir: Path, _precision: str) -> None:
-        raise ValueError("invalid cache")
-
-    monkeypatch.setattr(runtime, "verify_pronunciada_assets", reject_assets)
+    monkeypatch.setenv("PRONUNCIADA_CACHE", str(tmp_path))
 
     with pytest.raises(CoachError) as caught:
         runtime.get_analyzer(tmp_path)
 
     assert caught.value.code is ErrorCode.MODEL_UNAVAILABLE
-    runtime.get_analyzer.cache_clear()
+    assert isinstance(cause := caught.value.__cause__, ValueError)
+    assert "source does not match" in str(cause)
 
 
 def test_verifies_the_pinned_pronunciada_assets(
@@ -273,18 +275,6 @@ def test_verifies_the_pinned_pronunciada_assets(
     monkeypatch.setattr("pronunciation_coach.pronunciada_analysis._file_sha256", fake_hash)
 
     verify_pronunciada_assets(tmp_path, "int8")
-
-
-def test_rejects_an_unpinned_pronunciada_source(tmp_path: Path) -> None:
-    model_dir = tmp_path / "models" / "zipa-small-crctc-500k"
-    model_dir.mkdir(parents=True)
-    model = model_dir / "model.int8.emb-enc0-enc1-enc2-enc3-enc4-enc5-final.onnx"
-    model.with_suffix(model.suffix + ".json").write_text(
-        json.dumps({"source_sha256": "0" * 64}), encoding="utf-8"
-    )
-
-    with pytest.raises(ValueError, match="does not match"):
-        verify_pronunciada_assets(tmp_path, "int8")
 
 
 def test_pins_pronunciada_model_downloads(monkeypatch: pytest.MonkeyPatch) -> None:
