@@ -33,6 +33,9 @@ class FakeWord:
     text: str
     prob: float
     phones: list[FakePhone]
+    start: float = 0.0
+    end: float = 0.0
+    omitted: bool = False
 
 
 @dataclass
@@ -167,6 +170,32 @@ def test_rejects_non_finite_model_scores_as_analysis_failure() -> None:
     assert caught.value.code is ErrorCode.ANALYSIS_FAILED
 
 
+def test_keeps_recording_relative_word_times_and_skips_unplayable_ranges() -> None:
+    class TimedScorer(FakeScorer):
+        def score(self, audio: object, text: str, strictness: float) -> FakeResult:
+            result = super().score(audio, text, strictness)
+            result.words[0].start, result.words[0].end = 0.3, 0.42
+            result.words[1].start, result.words[1].end = 0.42, 0.62
+            result.words[1].omitted = True
+            result.words[2].start, result.words[2].end = 0.62, float("nan")
+            result.words[3].start, result.words[3].end = 0.8, 1.02
+            return result
+
+    samples = 0.2 * np.sin(2 * np.pi * 220 * np.arange(16_000) / 16_000)
+    samples[:4000] = 0
+    result = PronunciadaAnalyzer(TimedScorer(), "test").analyze(
+        get_prompt("thought-about-it"), normalize_audio(samples.astype(np.float32), 16_000)
+    )
+
+    assert result.audio.speech_region is not None and result.audio.speech_region.start_ms > 0
+    assert [word.playback.model_dump() if word.playback else None for word in result.words] == [
+        {"start_ms": 300, "end_ms": 420},
+        None,
+        None,
+        {"start_ms": 800, "end_ms": 1000},
+    ]
+
+
 def test_exposes_pronunciada_audio_quality() -> None:
     samples = 0.2 * np.sin(2 * np.pi * 220 * np.arange(16_000) / 16_000)
 
@@ -241,8 +270,8 @@ def test_runtime_reports_unpinned_assets_as_model_unavailable(
         json.dumps({"source_sha256": "0" * 64}), encoding="utf-8"
     )
 
-    def fake_create(*, precision: str, threads: int) -> PronunciadaAnalyzer:
-        del precision, threads
+    def fake_create(*, threads: int) -> PronunciadaAnalyzer:
+        del threads
         return PronunciadaAnalyzer(FakeScorer(), "test")
 
     monkeypatch.setattr(runtime.PronunciadaAnalyzer, "create", fake_create)
@@ -274,7 +303,7 @@ def test_verifies_the_pinned_pronunciada_assets(
 
     monkeypatch.setattr("pronunciation_coach.pronunciada_analysis._file_sha256", fake_hash)
 
-    verify_pronunciada_assets(tmp_path, "int8")
+    verify_pronunciada_assets(tmp_path)
 
 
 def test_pins_pronunciada_model_downloads(monkeypatch: pytest.MonkeyPatch) -> None:

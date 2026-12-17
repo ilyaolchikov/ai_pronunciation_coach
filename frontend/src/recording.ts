@@ -1,3 +1,5 @@
+import type { WordPlayback } from "./api";
+
 const MIME_TYPES = ["audio/webm;codecs=opus", "audio/mp4"];
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_SECONDS = 15;
@@ -107,4 +109,48 @@ export async function recordingToWav(recording: Blob): Promise<Blob> {
     wav.setInt16(44 + 2 * i, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
   }
   return new Blob([bytes], { type: "audio/wav" });
+}
+
+export function createWordPlayer(recording: Blob) {
+  const context = new AudioContext();
+  const decoded = recording.arrayBuffer().then((bytes) => context.decodeAudioData(bytes));
+  let source: AudioBufferSourceNode | undefined;
+  let generation = 0;
+
+  function stop() {
+    generation += 1;
+    source?.stop();
+    source = undefined;
+  }
+
+  return {
+    async play({ start_ms, end_ms }: WordPlayback) {
+      stop();
+      const request = generation;
+      try {
+        const [, buffer] = await Promise.all([context.resume(), decoded]);
+        if (request !== generation) return;
+        const offset = start_ms / 1000;
+        const duration = Math.min(buffer.duration, end_ms / 1000) - offset;
+        if (offset < 0 || !(duration > 0)) throw new Error("Invalid word playback range");
+
+        const next = context.createBufferSource();
+        next.buffer = buffer;
+        next.connect(context.destination);
+        next.onended = () => {
+          next.disconnect();
+          if (source === next) source = undefined;
+        };
+        next.start(0, offset, duration);
+        source = next;
+      } catch (error) {
+        if (request === generation) throw error;
+      }
+    },
+    stop,
+    close() {
+      stop();
+      void context.close();
+    },
+  };
 }

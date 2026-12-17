@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from hashlib import sha256
 from importlib import import_module
+from math import isfinite
 from pathlib import Path
 from time import perf_counter
 from typing import Protocol, cast
@@ -21,6 +22,7 @@ from pronunciation_coach.schemas import (
     Prompt,
     ScoringSettings,
     SentenceScores,
+    WordPlayback,
     WordResult,
     WordStatus,
 )
@@ -52,6 +54,9 @@ class _PhoneScore(Protocol):
 class _WordScore(Protocol):
     text: str
     prob: float
+    start: float
+    end: float
+    omitted: bool
 
     @property
     def phones(self) -> Sequence[_PhoneScore]: ...
@@ -100,13 +105,12 @@ generate_tips = cast(_TipGenerator, import_module("pronunciada.tips").__dict__["
 
 
 class PronunciadaAnalyzer:
-    def __init__(self, scorer: _Scorer, version: str, precision: str = PRECISION) -> None:
+    def __init__(self, scorer: _Scorer, version: str) -> None:
         self.scorer = scorer
         self.version = version
-        self.precision = precision
 
     @classmethod
-    def create(cls, *, precision: str = PRECISION, threads: int = 4) -> PronunciadaAnalyzer:
+    def create(cls, *, threads: int = 4) -> PronunciadaAnalyzer:
         try:
             module = import_module("pronunciada")
         except ImportError as error:
@@ -115,19 +119,13 @@ class PronunciadaAnalyzer:
         scorer_module = import_module("pronunciada.scorer")
         scorer_type = cast(Callable[..., _Scorer], scorer_module.__dict__["Scorer"])
         try:
-            scorer = scorer_type("en", precision=precision, threads=threads)
+            scorer = scorer_type("en", precision=PRECISION, threads=threads)
         except (OSError, RuntimeError, TypeError, ValueError) as error:
             raise CoachError(ErrorCode.MODEL_UNAVAILABLE, "Pronunciada could not load") from error
-        return cls(scorer, str(module.__dict__.get("__version__", "unknown")), precision)
+        return cls(scorer, str(module.__dict__.get("__version__", "unknown")))
 
     def analyze(self, prompt: Prompt, audio: NormalizedAudio) -> AnalysisResult:
-        return self.analyze_text(
-            prompt.text,
-            audio,
-            prompt_id=prompt.id,
-            prompt_version=prompt.catalogue_version,
-            expected_words=prompt.words,
-        )
+        return self.analyze_text(prompt.text, audio, prompt_id=prompt.id)
 
     def analyze_text(
         self,
@@ -135,8 +133,6 @@ class PronunciadaAnalyzer:
         audio: NormalizedAudio,
         *,
         prompt_id: str,
-        prompt_version: int,
-        expected_words: tuple[str, ...] | None = None,
     ) -> AnalysisResult:
         if audio.metadata.speech_region is None:
             audio = detect_speech_region(audio)
@@ -145,22 +141,21 @@ class PronunciadaAnalyzer:
             scored = self.scorer.score(audio.samples, text, strictness=STRICTNESS)
             if not scored.words:
                 raise ValueError("Pronunciada returned no words")
-            if expected_words is not None:
-                self._validate_words(expected_words, scored)
             warnings = list(scored.warnings)
             quality = self._audio_quality(scored)
             warnings.extend(quality.issues)
             sentence = self._sentence_scores(scored)
-            words = tuple(self._word_result(word) for word in scored.words)
+            words = tuple(
+                self._word_result(word, audio.metadata.duration_ms) for word in scored.words
+            )
             result = AnalysisResult(
                 prompt_id=prompt_id,
-                prompt_catalogue_version=prompt_version,
                 expected_text=text,
                 audio=audio.metadata,
                 model=ModelMetadata(
                     version=self.version,
                     acoustic_model=f"{ZIPA_MODEL}@{ZIPA_REVISION}",
-                    precision=self.precision,
+                    precision=PRECISION,
                     inference_ms=round((perf_counter() - started) * 1000),
                 ),
                 scoring=ScoringSettings(
@@ -241,24 +236,27 @@ class PronunciadaAnalyzer:
         )
 
     @staticmethod
-    def _validate_words(expected_words: tuple[str, ...], scored: _SentenceScore) -> None:
-        expected = [word.casefold() for word in expected_words]
-        actual = [word.text.casefold() for word in scored.words]
-        if actual != expected:
-            raise ValueError("Pronunciada result words do not match the prompt")
-
-    @staticmethod
-    def _word_result(word: _WordScore) -> WordResult:
+    def _word_result(word: _WordScore, duration_ms: int) -> WordResult:
         if word.prob < REVIEW_ACCEPTANCE_THRESHOLD:
             status = WordStatus.REVIEW
         elif word.prob < WARNING_ACCEPTANCE_THRESHOLD:
             status = WordStatus.WARNING
         else:
             status = WordStatus.NO_PROBLEM_DETECTED
+
+        playback = None
+        end = min(word.end, duration_ms / 1000)
+        if not word.omitted and isfinite(word.end) and 0 <= word.start < end:
+            start_ms = round(word.start * 1000)
+            end_ms = round(end * 1000)
+            if start_ms < end_ms:
+                playback = WordPlayback(start_ms=start_ms, end_ms=end_ms)
+
         return WordResult(
             text=word.text,
             status=status,
             acceptance_probability=word.prob,
+            playback=playback,
             phones=tuple(
                 PhoneResult(
                     expected=phone.ipa,
@@ -270,10 +268,8 @@ class PronunciadaAnalyzer:
         )
 
 
-def verify_pronunciada_assets(cache_dir: Path, precision: str) -> None:
+def verify_pronunciada_assets(cache_dir: Path) -> None:
     """Refuse a mutable upstream ZIPA download that differs from the benchmarked int8 model."""
-    if precision != PRECISION:
-        return
     model_dir = cache_dir / "models" / ZIPA_MODEL
     model = model_dir / "model.int8.emb-enc0-enc1-enc2-enc3-enc4-enc5-final.onnx"
     sidecar = model.with_suffix(model.suffix + ".json")

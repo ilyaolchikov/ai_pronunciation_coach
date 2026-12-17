@@ -1,0 +1,338 @@
+{
+  "catalogue_version": 2,
+  "locale": "en-us",
+  "readings": [
+    {
+      "slug": "thought-about-it",
+      "title": "I thought about it.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "θ"
+      ],
+      "lines": [
+        "I thought about it."
+      ]
+    },
+    {
+      "slug": "she-sells-seashells",
+      "title": "She sells seashells.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "s",
+        "ʃ"
+      ],
+      "lines": [
+        "She sells seashells."
+      ]
+    },
+    {
+      "slug": "three-free-throws",
+      "title": "Three free throws.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "θ",
+        "f",
+        "ɹ"
+      ],
+      "lines": [
+        "Three free throws."
+      ]
+    },
+    {
+      "slug": "think-about-it",
+      "title": "Think about it.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "θ"
+      ],
+      "lines": [
+        "Think about it."
+      ]
+    },
+    {
+      "slug": "turn-right-here",
+      "title": "Turn right here.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ɹ"
+      ],
+      "lines": [
+        "Turn right here."
+      ]
+    },
+    {
+      "slug": "the-weather-is-warm-today",
+      "title": "The weather is warm today.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ð",
+        "w"
+      ],
+      "lines": [
+        "The weather is warm today."
+      ]
+    },
+    {
+      "slug": "please-open-the-blue-door",
+      "title": "Please open the blue door.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "l",
+        "ɹ"
+      ],
+      "lines": [
+        "Please open the blue door."
+      ]
+    },
+    {
+      "slug": "fresh-fish-swim-fast",
+      "title": "Fresh fish swim fast.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "f",
+        "ʃ"
+      ],
+      "lines": [
+        "Fresh fish swim fast."
+      ]
+    },
+    {
+      "slug": "the-red-light-is-bright",
+      "title": "The red light is bright.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ɹ",
+        "l"
+      ],
+      "lines": [
+        "The red light is bright."
+      ]
+    },
+    {
+      "slug": "she-chose-cheap-chairs",
+      "title": "She chose cheap chairs.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ʃ",
+        "tʃ"
+      ],
+      "lines": [
+        "She chose cheap chairs."
+      ]
+    },
+    {
+      "slug": "very-brave-people-vote",
+      "title": "Very brave people vote.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "v",
+        "b"
+      ],
+      "lines": [
+        "Very brave people vote."
+      ]
+    },
+    {
+      "slug": "peter-packed-paper-bags",
+      "title": "Peter packed paper bags.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "p",
+        "b"
+      ],
+      "lines": [
+        "Peter packed paper bags."
+      ]
+    },
+    {
+      "slug": "good-kids-can-cook",
+      "title": "Good kids can cook.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ɡ",
+        "k"
+      ],
+      "lines": [
+        "Good kids can cook."
+      ]
+    },
+    {
+      "slug": "jane-enjoys-orange-juice",
+      "title": "Jane enjoys orange juice.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "dʒ"
+      ],
+      "lines": [
+        "Jane enjoys orange juice."
+      ]
+    },
+    {
+      "slug": "those-three-brothers-think",
+      "title": "Those three brothers think.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "θ",
+        "ð"
+      ],
+      "lines": [
+        "Those three brothers think."
+      ]
+    },
+    {
+      "slug": "the-quick-brown-fox",
+      "title": "The quick brown fox jumps over the lazy dog.",
+      "difficulty": "intermediate",
+      "target_sounds": [],
+      "lines": [
+        "The quick brown fox jumps over the lazy dog."
+      ]
+    },
+    {
+      "slug": "quiet-walk-in-the-park",
+      "title": "We enjoyed a quiet walk in the park.",
+      "difficulty": "intermediate",
+      "target_sounds": [],
+      "lines": [
+        "We enjoyed a quiet walk in the park."
+      ]
+    },
+    {
+      "slug": "new-yellow-jacket",
+      "title": "My sister bought a new yellow jacket.",
+      "difficulty": "intermediate",
+      "target_sounds": [
+        "j",
+        "dʒ"
+      ],
+      "lines": [
+        "My sister bought a new yellow jacket."
+      ]
+    },
+    {
+      "slug": "birds-near-the-river",
+      "title": "George watched the birds near the river.",
+      "difficulty": "intermediate",
+      "target_sounds": [
+        "ɹ"
+      ],
+      "lines": [
+        "George watched the birds near the river."
+      ]
+    },
+    {
+      "slug": "bring-three-clean-glasses",
+      "title": "Please bring three clean glasses.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "θ",
+        "ɹ",
+        "l"
+      ],
+      "lines": [
+        "Please bring three clean glasses."
+      ]
+    },
+    {
+      "slug": "measure-the-blue-boxes",
+      "title": "They usually measure the blue boxes.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ʒ",
+        "z"
+      ],
+      "lines": [
+        "They usually measure the blue boxes."
+      ]
+    },
+    {
+      "slug": "child-found-five-coins",
+      "title": "A small child found five coins.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "tʃ",
+        "f"
+      ],
+      "lines": [
+        "A small child found five coins."
+      ]
+    },
+    {
+      "slug": "open-the-window-gently",
+      "title": "Could you open the window gently?",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "w",
+        "dʒ"
+      ],
+      "lines": [
+        "Could you open the window gently?"
+      ]
+    },
+    {
+      "slug": "train-came-early",
+      "title": "The train came early this morning.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ɹ"
+      ],
+      "lines": [
+        "The train came early this morning."
+      ]
+    },
+    {
+      "slug": "short-letter-yesterday",
+      "title": "Laura wrote a short letter yesterday.",
+      "difficulty": "beginner",
+      "target_sounds": [
+        "ʃ",
+        "ɹ"
+      ],
+      "lines": [
+        "Laura wrote a short letter yesterday."
+      ]
+    },
+    {
+      "slug": "th-at-the-market",
+      "title": "At the market",
+      "difficulty": "intermediate",
+      "target_sounds": [
+        "θ",
+        "ð"
+      ],
+      "lines": [
+        "Three friends walked to the market.",
+        "They bought thick slices of bread.",
+        "On the way home, they thanked the baker."
+      ]
+    },
+    {
+      "slug": "r-and-l-by-the-lake",
+      "title": "By the lake",
+      "difficulty": "intermediate",
+      "target_sounds": [
+        "ɹ",
+        "l"
+      ],
+      "lines": [
+        "Riley left a red umbrella by the lake.",
+        "A little rabbit ran along the trail.",
+        "They returned before the rain arrived."
+      ]
+    },
+    {
+      "slug": "sh-and-ch-in-the-kitchen",
+      "title": "In the kitchen",
+      "difficulty": "intermediate",
+      "target_sounds": [
+        "ʃ",
+        "tʃ"
+      ],
+      "lines": [
+        "She chose fresh peaches for lunch.",
+        "Charlie washed the dishes.",
+        "They shared a slice of peach pie."
+      ]
+    }
+  ]
+}

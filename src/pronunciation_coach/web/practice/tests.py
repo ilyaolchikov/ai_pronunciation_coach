@@ -12,9 +12,9 @@ from django.test import Client, TestCase, override_settings
 from pronunciation_coach.config import MAX_AUDIO_BYTES
 from pronunciation_coach.schemas import AnalysisResult
 from pronunciation_coach.web.accounts.models import Profile, User
-from pronunciation_coach.web.library.models import PracticeUnit, ReadingRevision, ReadingText
-from pronunciation_coach.web.library.services import copy_published_revision, publish_revision
-from pronunciation_coach.web.practice.models import Attempt, AttemptPhone, AttemptWord
+from pronunciation_coach.web.library.models import PracticeUnit, ReadingText
+from pronunciation_coach.web.library.services import publish_reading
+from pronunciation_coach.web.practice.models import Attempt, AttemptSoundEvidence
 
 if TYPE_CHECKING:
     from django.test.client import _MonkeyPatchedWSGIResponse  # pyright: ignore[reportPrivateUsage]
@@ -24,7 +24,6 @@ def result(score: float = 8.0, *, unclear: bool = False, version: str = "1.1.0")
     return AnalysisResult.model_validate(
         {
             "prompt_id": "practice-text",
-            "prompt_catalogue_version": 1,
             "expected_text": "Three throws.",
             "audio": {
                 "duration_ms": 1000,
@@ -46,6 +45,7 @@ def result(score: float = 8.0, *, unclear: bool = False, version: str = "1.1.0")
                     "text": "Three",
                     "status": "review",
                     "acceptance_probability": 0.4,
+                    "playback": {"start_ms": 100, "end_ms": 450},
                     "phones": [
                         {"expected": "θ", "heard": "t", "acceptance_probability": 0.35},
                         {"expected": "ɹ", "acceptance_probability": 0.92},
@@ -58,7 +58,7 @@ def result(score: float = 8.0, *, unclear: bool = False, version: str = "1.1.0")
                     "phones": [{"expected": "θ", "acceptance_probability": 0.9}],
                 },
             ],
-            "coaching": [{"text": "Try /θ/ again."}],
+            "coaching": [{"text": "Try /θ/ again."}, {"text": "Read the line slowly."}],
             "audio_quality": {
                 "retry_recommended": unclear,
                 "issues": ["Background noise."] if unclear else [],
@@ -82,21 +82,19 @@ class SavedPracticeTests(TestCase):
         self.user = User.objects.create_user(username="first-learner")
         self.other = User.objects.create_user(username="second-learner")
         self.client = Client(enforce_csrf_checks=True)
-        self.text = ReadingText.objects.create(slug="practice-text")
-        self.revision = ReadingRevision.objects.create(
-            reading_text=self.text, number=1, title="Throwing practice", difficulty="beginner"
+        self.text = ReadingText.objects.create(
+            slug="practice-text", title="Throwing practice", difficulty="beginner"
         )
         self.unit = PracticeUnit.objects.create(
-            revision=self.revision,
+            reading_text=self.text,
             position=1,
             text="Three throws.",
             reference_audio_url="https://example.test/throws.wav",
         )
         self.second_unit = PracticeUnit.objects.create(
-            revision=self.revision, position=2, text="Three more throws."
+            reading_text=self.text, position=2, text="Three more throws."
         )
-        publish_revision(self.revision)
-        self.revision.refresh_from_db()
+        publish_reading(self.text)
         self.audio = _recording()
 
     def token(self) -> str:
@@ -140,7 +138,7 @@ class SavedPracticeTests(TestCase):
             analyzer.assert_not_called()
         self.assertFalse(Attempt.objects.exists())
 
-    def test_authenticated_practice_replays_duplicate_and_saves_ordered_evidence(self) -> None:
+    def test_practice_returns_word_feedback_and_deduplicates_saved_scores(self) -> None:
         submission_id = uuid4()
         self.assertEqual(self.submit(submission_id).status_code, 401)
         self.client.force_login(self.user)
@@ -150,24 +148,27 @@ class SavedPracticeTests(TestCase):
             analyze.return_value = result()
             response = self.submit(submission_id)
             self.assertEqual(response.status_code, 200)
-            self.assertEqual(self.submit(submission_id).json(), response.json())
+            duplicate = self.submit(submission_id)
+            self.assertEqual(duplicate.status_code, 200)
+            self.assertEqual(duplicate.json()["score"], response.json()["score"])
+            self.assertEqual(duplicate.json()["words"], [])
+            self.assertEqual(duplicate.json()["tips"], ["Try /θ/ again."])
+            self.assertIsNone(duplicate.json()["metrics"]["accuracy"])
             self.assertEqual(self.submit(submission_id, unit=self.second_unit).status_code, 409)
             self.assertEqual(analyze.call_count, 1)
             self.assertEqual(analyze.call_args.args[0], self.unit.text)
         self.assertIn("no-store", response.headers["Cache-Control"])
         self.assertEqual(Attempt.objects.count(), 1)
+        attempt = Attempt.objects.get(submission_id=submission_id)
+        self.assertEqual(attempt.tip, "Try /θ/ again.")
+        evidence = AttemptSoundEvidence.objects.get(attempt=attempt)
         self.assertEqual(
-            list(AttemptWord.objects.values_list("position", "text")), [(1, "Three"), (2, "throws")]
-        )
-        self.assertEqual(
-            list(
-                AttemptPhone.objects.order_by("word__position", "position").values_list(
-                    "expected", "acceptance_probability"
-                )
-            ),
-            [("θ", 0.35), ("ɹ", 0.92), ("θ", 0.9)],
+            evidence.sound_counts,
+            {"θ": {"assessed": 2, "flagged": 1}, "ɹ": {"assessed": 1, "flagged": 0}},
         )
         data = response.json()
+        self.assertEqual(data["tips"], ["Try /θ/ again.", "Read the line slowly."])
+        self.assertEqual(data["metrics"]["accuracy"], 0.75)
         self.assertEqual(
             set(data),
             {
@@ -180,35 +181,61 @@ class SavedPracticeTests(TestCase):
                 "previous_score",
             },
         )
-        self.assertEqual(set(data["words"][0]), {"text", "status"})
+        self.assertEqual(
+            data["words"],
+            [
+                {"text": "Three", "status": "review", "playback": {"start_ms": 100, "end_ms": 450}},
+                {"text": "throws", "status": "no_problem_detected", "playback": None},
+            ],
+        )
 
         self.client.logout()
         self.assertEqual(self.client.get("/api/practice/history").status_code, 401)
         self.client.force_login(self.other)
         self.assertEqual(self.client.get("/api/practice/history").json(), [])
         self.client.force_login(self.user)
-        self.assertEqual(
-            self.client.get("/api/practice/history").json()[0]["id"],
-            Attempt.objects.get(submission_id=submission_id).pk,
-        )
+        self.assertEqual(self.client.get("/api/practice/history").json()[0]["id"], attempt.pk)
 
-    def test_retry_comparison_respects_unit_revision_and_model_version(self) -> None:
+    def test_uses_existing_score_if_another_request_saves_during_scoring(self) -> None:
         self.client.force_login(self.user)
-        draft = copy_published_revision(self.revision)
-        revised_unit = PracticeUnit.objects.get(revision=draft, position=1)
+        submission_id = uuid4()
+
+        def analyze(*args: object, **kwargs: object) -> AnalysisResult:
+            Attempt.objects.create(
+                user=self.user,
+                unit=self.unit,
+                submission_id=submission_id,
+                scoring_version="fixture",
+                score=7.0,
+            )
+            return result(9.0)
+
+        with patch("pronunciation_coach.web.api.get_analyzer") as analyzer:
+            analyzer.return_value.analyze_text.side_effect = analyze
+            response = self.submit(submission_id)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["score"], 7.0)
+        self.assertEqual(response.json()["words"], [])
+        self.assertEqual(response.json()["tips"], [])
+        self.assertEqual(Attempt.objects.count(), 1)
+
+    def test_retry_comparison_respects_sentence_and_model_version(self) -> None:
+        self.client.force_login(self.user)
+        draft = ReadingText.objects.create(
+            slug="new-throws", title="More throwing practice", difficulty="beginner"
+        )
+        new_unit = PracticeUnit.objects.create(reading_text=draft, position=1, text="Free throws.")
         with patch("pronunciation_coach.web.api.get_analyzer") as analyzer:
             analyze = analyzer.return_value.analyze_text
             analyze.return_value = result(7.5)
-            self.assertEqual(self.submit(uuid4(), unit=revised_unit).status_code, 404)
-            self.assertEqual(
-                self.client.get(f"/api/practice/units/{revised_unit.pk}").status_code, 404
-            )
+            self.assertEqual(self.submit(uuid4(), unit=new_unit).status_code, 404)
+            self.assertEqual(self.client.get(f"/api/practice/units/{new_unit.pk}").status_code, 404)
             self.assertIsNone(self.submit(uuid4()).json()["previous_score"])
             analyze.return_value = result(8.0)
             self.assertEqual(self.submit(uuid4()).json()["previous_score"], 7.5)
             self.assertIsNone(self.submit(uuid4(), unit=self.second_unit).json()["previous_score"])
-            publish_revision(draft)
-            self.assertIsNone(self.submit(uuid4(), unit=revised_unit).json()["previous_score"])
+            publish_reading(draft)
+            self.assertIsNone(self.submit(uuid4(), unit=new_unit).json()["previous_score"])
             analyze.return_value = result(9.0, version="future-version")
             self.assertIsNone(self.submit(uuid4()).json()["previous_score"])
         details = self.client.get(f"/api/practice/units/{self.unit.pk}").json()
@@ -234,6 +261,5 @@ class SavedPracticeTests(TestCase):
         self.assertFalse(Profile.objects.filter(user=self.user).exists())
         self.assertIs(self.client.get("/api/auth/config").json()["signed_in"], False)
         self.assertFalse(Attempt.objects.exists())
-        self.assertFalse(AttemptWord.objects.exists())
-        self.assertFalse(AttemptPhone.objects.exists())
+        self.assertFalse(AttemptSoundEvidence.objects.exists())
         self.assertTrue(PracticeUnit.objects.filter(pk=self.unit.pk).exists())

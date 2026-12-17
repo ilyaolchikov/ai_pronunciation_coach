@@ -5,7 +5,6 @@ export type Attempt = {
   unit_id: number;
   title: string;
   text: string;
-  revision: number;
   score: number;
   created_at: string;
 };
@@ -20,7 +19,6 @@ export function AttemptList({ attempts, timezone }: { attempts: Attempt[]; timez
         {" · "}<time dateTime={attempt.created_at}>
           {new Date(attempt.created_at).toLocaleString(undefined, { timeZone: timezone })}
         </time>
-        {attempt.revision > 1 && ` · Revision ${attempt.revision}`}
       </p>
       <a href={`/practice/units/${attempt.unit_id}`}>Practice this sentence again</a>
     </li>)}

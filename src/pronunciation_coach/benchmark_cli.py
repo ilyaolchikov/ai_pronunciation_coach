@@ -91,11 +91,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _write_json(arguments.output, report, arguments.overwrite)
         print(json.dumps({"metrics": report["metrics"], "report": str(arguments.output)}, indent=2))
         return 0
-    scorer = get_analyzer(
-        arguments.pronunciada_cache,
-        precision=PRECISION,
-        threads=arguments.threads,
-    ).scorer
+    scorer = get_analyzer(arguments.pronunciada_cache, threads=arguments.threads).scorer
     speechocean = evaluate_speechocean_final(
         scorer,
         load_heldout_manifest(arguments.speechocean_manifest),

@@ -20,14 +20,6 @@ class Prompt(ContractModel):
     id: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     text: str = Field(min_length=1)
     locale: Literal["en-us"]
-    words: tuple[str, ...] = Field(min_length=1, max_length=60)
-    catalogue_version: int = Field(ge=1)
-
-    @model_validator(mode="after")
-    def validate_words(self) -> Self:
-        if any(not word.strip() for word in self.words):
-            raise ValueError("prompt words must not be blank")
-        return self
 
 
 class SpeechRegion(ContractModel):
@@ -73,11 +65,24 @@ class PhoneResult(ContractModel):
     acceptance_probability: float = Field(ge=0.0, le=1.0)
 
 
+class WordPlayback(ContractModel):
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_bounds(self) -> Self:
+        if self.end_ms <= self.start_ms:
+            raise ValueError("word playback must have positive duration")
+        return self
+
+
 class WordResult(ContractModel):
     text: str
     status: WordStatus
     acceptance_probability: float = Field(ge=0.0, le=1.0)
     phones: tuple[PhoneResult, ...]
+    # The practice API exposes timings separately from the existing audio CLI output.
+    playback: WordPlayback | None = Field(default=None, exclude=True)
 
 
 class SentenceScores(ContractModel):
@@ -101,9 +106,8 @@ class AudioQuality(ContractModel):
 
 
 class AnalysisResult(ContractModel):
-    schema_version: Literal["2.1"] = "2.1"
+    schema_version: Literal["2.2"] = "2.2"
     prompt_id: str
-    prompt_catalogue_version: int = Field(ge=1)
     expected_text: str
     audio: AudioMetadata
     model: ModelMetadata

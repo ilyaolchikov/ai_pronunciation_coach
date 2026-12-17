@@ -5,30 +5,20 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from pronunciation_coach.prompts import load_prompts
+from pronunciation_coach.prompts import load_catalogue
 from pronunciation_coach.web.accounts.models import User
-from pronunciation_coach.web.library.models import PracticeUnit, ReadingRevision, ReadingText
+from pronunciation_coach.web.library.models import PracticeUnit, ReadingText
 
 
 @override_settings(ALLOWED_HOSTS=["testserver"])
 class ReadingLibraryTests(TestCase):
-    def test_staff_workflow_publishes_immutable_revisions(self) -> None:
+    def test_staff_workflow_publishes_immutable_readings(self) -> None:
         text_url = "/api/library/texts/weather-drill"
         self.client.force_login(User.objects.create_superuser(username="editor"))
-        create_text = self.client.post(
+        create_draft = self.client.post(
             reverse("admin:coach_library_readingtext_add"),
             {
                 "slug": "weather-drill",
-                "_save": "Save",
-            },
-        )
-        self.assertEqual(create_text.status_code, 302)
-        text = ReadingText.objects.get(slug="weather-drill")
-        revision_add_url = reverse("admin:coach_library_readingrevision_add")
-        create_draft = self.client.post(
-            revision_add_url,
-            {
-                "reading_text": text.pk,
                 "title": "Thinking about the weather",
                 "difficulty": "beginner",
                 "target_sounds": "θ, ð",
@@ -43,11 +33,16 @@ class ReadingLibraryTests(TestCase):
             },
         )
         self.assertEqual(create_draft.status_code, 302)
-        first = ReadingRevision.objects.get(reading_text=text, number=1)
+        reading = ReadingText.objects.get(slug="weather-drill")
         self.assertEqual(self.client.get(text_url).status_code, 404)
-        self._admin_action("publish_drafts", first.pk)
-        first.refresh_from_db()
-        self.assertIsNotNone(first.published_at)
+        publish = self.client.post(
+            reverse("admin:coach_library_readingtext_changelist"),
+            {"action": "publish_drafts", "_selected_action": reading.pk, "index": 0},
+        )
+        self.assertEqual(publish.status_code, 302)
+        reading.refresh_from_db()
+        self.assertIsNotNone(reading.published_at)
+        self.client.logout()
         detail = self.client.get(text_url).json()
         unit_id = detail["units"][0]["id"]
         self.assertEqual([unit["position"] for unit in detail["units"]], [1, 2])
@@ -67,45 +62,26 @@ class ReadingLibraryTests(TestCase):
             self.assertIn("θ", result["target_sounds"])
 
         with self.assertRaises(IntegrityError), transaction.atomic():
-            ReadingRevision.objects.filter(pk=first.pk).update(title="Changed")
+            ReadingText.objects.filter(pk=reading.pk).update(title="Changed")
         with self.assertRaises(IntegrityError), transaction.atomic():
             PracticeUnit.objects.filter(pk=unit_id).update(text="Changed")
         with self.assertRaises(IntegrityError), transaction.atomic():
-            PracticeUnit.objects.create(revision=first, position=3, text="Another sentence.")
+            PracticeUnit.objects.create(reading_text=reading, position=3, text="Another sentence.")
         with self.assertRaises(IntegrityError), transaction.atomic():
-            ReadingRevision.objects.filter(pk=first.pk).delete()
-
-        self._admin_action("create_draft_copies", first.pk)
-        second = ReadingRevision.objects.get(reading_text=text, number=2)
-        PracticeUnit.objects.filter(revision=second, position=1).update(
-            text="Three birds flew past."
-        )
+            ReadingText.objects.filter(pk=reading.pk).delete()
         self.assertEqual(self.client.get(text_url).json()["first_unit_id"], unit_id)
-        self._admin_action("publish_drafts", second.pk)
-        self.client.logout()
-        current = self.client.get(text_url).json()
-        self.assertNotEqual(current["first_unit_id"], unit_id)
-        self.assertEqual(current["units"][0]["text"], "Three birds flew past.")
         self.assertEqual(PracticeUnit.objects.get(pk=unit_id).text, "Three clouds passed overhead.")
-
-    def _admin_action(self, action: str, pk: int) -> None:
-        result = self.client.post(
-            reverse("admin:coach_library_readingrevision_changelist"),
-            {"action": action, "_selected_action": pk, "index": 0},
-        )
-        self.assertEqual(result.status_code, 302)
 
     def test_admin_can_reorder_draft_sentences(self) -> None:
         self.client.force_login(User.objects.create_superuser(username="editor"))
-        draft = ReadingRevision.objects.create(
-            reading_text=ReadingText.objects.create(slug="reorder-drill"),
-            number=1,
-            title="Reorder drill",
-            difficulty="beginner",
+        draft = ReadingText.objects.create(
+            slug="reorder-drill", title="Reorder drill", difficulty="beginner"
         )
-        first = PracticeUnit.objects.create(revision=draft, position=1, text="First sentence.")
-        second = PracticeUnit.objects.create(revision=draft, position=2, text="Second sentence.")
-        url = reverse("admin:coach_library_readingrevision_change", args=[draft.pk])
+        first = PracticeUnit.objects.create(reading_text=draft, position=1, text="First sentence.")
+        second = PracticeUnit.objects.create(
+            reading_text=draft, position=2, text="Second sentence."
+        )
+        url = reverse("admin:coach_library_readingtext_change", args=[draft.pk])
         swap = {
             "title": draft.title,
             "difficulty": draft.difficulty,
@@ -123,14 +99,20 @@ class ReadingLibraryTests(TestCase):
         self.assertContains(duplicate, "Please correct the duplicate data")
         self.assertEqual(self.client.post(url, swap).status_code, 302)
         self.assertEqual(
-            list(PracticeUnit.objects.filter(revision=draft).values_list("pk", "position")),
+            list(PracticeUnit.objects.filter(reading_text=draft).values_list("pk", "position")),
             [(second.pk, 1), (first.pk, 2)],
         )
 
     def test_seed_is_repeatable(self) -> None:
         call_command("seed_reading_library", stdout=StringIO())
-        call_command("seed_reading_library", stdout=StringIO())
-        self.assertEqual(ReadingRevision.objects.count(), len(load_prompts()) + 3)
+        readings = len(load_catalogue().readings)
+        units = PracticeUnit.objects.order_by("pk").values_list("pk", "reading_text_id")
+        original_units = list(units)
+        output = StringIO()
+        call_command("seed_reading_library", stdout=output)
+        self.assertIn("Published 0 new reading texts.", output.getvalue())
+        self.assertEqual(ReadingText.objects.count(), readings)
+        self.assertEqual(list(units.all()), original_units)
         result = self.client.get(
             "/api/library/texts", {"length": "passage", "target_sound": "θ"}
         ).json()

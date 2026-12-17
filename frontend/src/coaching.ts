@@ -1,3 +1,5 @@
+export const REFERENCE_PLAYBACK_RATE = 0.4;
+
 const soundExamples = new Map<string, [spelling: string, example: string]>([
   ["θ", ["th", "think"]], ["ð", ["th", "this"]], ["ɹ", ["r", "red"]],
   ["ʃ", ["sh", "she"]], ["ʒ", ["s", "measure"]], ["tʃ", ["ch", "chair"]],

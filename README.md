@@ -8,7 +8,7 @@ feedback, and track progress across attempts.
 | [`frontend/`](frontend/) | React and TypeScript app for recording, practice, and progress. Vite proxies requests to Django. |
 | [`web/`](src/pronunciation_coach/web/) | Django Ninja API, OpenID Connect sign-in, and Django Admin for publishing reading material. |
 | [`src/pronunciation_coach/`](src/pronunciation_coach/) | In-memory audio processing and CPU scoring with the pinned English int8 Pronunciada model. |
-| [`compose.yaml`](compose.yaml) | Local PostgreSQL for accounts, reading revisions, and scored attempts. |
+| [`compose.yaml`](compose.yaml) | Local PostgreSQL for accounts, readings, and scored attempts. |
 
 ## Run locally
 
@@ -33,6 +33,14 @@ npm --prefix frontend run dev
 
 Open `http://localhost:5173`. Sign in to score recordings and save practice. The first scoring
 request downloads the model if it is missing from the cache.
+
+### Reference playback
+
+When a sentence has a reference audio URL, the practice screen plays that clip. Otherwise,
+**Listen to synthesised example** reads the sentence using the browser’s speech engine. This
+requires a browser with [Web Speech synthesis support](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis/speak#browser_compatibility)
+and an available English voice. The voice varies by browser and device. Recording and scoring
+are available in browsers that support microphone recording even if speech synthesis is unavailable.
 
 ### Learner sign-in
 
