@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pronunciation-coach"
-version = "0.3.0"
+version = "0.4.0"
 description = "A local-first, evidence-based English pronunciation coach"
 readme = "README.md"
 requires-python = ">=3.11"

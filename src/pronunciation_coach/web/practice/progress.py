@@ -5,21 +5,23 @@ from datetime import date, datetime, time, timedelta
 from fractions import Fraction
 from zoneinfo import ZoneInfo
 
-from django.db.models import Count, F, Max, Q, QuerySet, Window
+from django.db.models import Count, F, Max, QuerySet, Window
 from django.db.models.functions import RowNumber, TruncDate
 from django.utils import timezone
 from ninja import Schema
 
-from pronunciation_coach.pronunciada_analysis import REVIEW_ACCEPTANCE_THRESHOLD
 from pronunciation_coach.web.accounts.models import Profile, User
-from pronunciation_coach.web.library.services import current_revisions
+from pronunciation_coach.web.library.models import ReadingText
 from pronunciation_coach.web.practice.history import HistoryItem, history_for, history_item
-from pronunciation_coach.web.practice.models import Attempt, AttemptPhone
+from pronunciation_coach.web.practice.models import (
+    SOUND_EVIDENCE_DAYS,
+    Attempt,
+    AttemptSoundEvidence,
+)
 
 MIN_FLAGGED_ATTEMPTS = 3
 MIN_DISTINCT_SENTENCES = 2
 EVIDENCE_ATTEMPTS_PER_SENTENCE = 2
-EVIDENCE_DAYS = 30
 
 
 class PracticeDay(Schema):
@@ -59,51 +61,39 @@ class _Evidence:
     assessed: int = 0
     flagged: int = 0
     flagged_attempts: int = 0
-    flagged_sentences: set[tuple[int, int]] = field(default_factory=set[tuple[int, int]])
+    flagged_sentences: set[int] = field(default_factory=set[int])
 
 
-def _recommend(attempts: QuerySet[Attempt], version: str) -> Drill | None:
-    # A new revision of the same sentence slot still counts as the same practice context.
+def _recommend(
+    attempts: QuerySet[Attempt],
+    version: str,
+    eligible_readings: QuerySet[ReadingText],
+) -> Drill | None:
     recent = (
         attempts.filter(scoring_version=version)
         .order_by()
         .annotate(
             evidence_rank=Window(
                 expression=RowNumber(),
-                partition_by=[F("unit__revision__reading_text_id"), F("unit__position")],
+                partition_by=[F("unit_id")],
                 order_by=[F("created_at").desc(), F("pk").desc()],
             )
         )
         .filter(evidence_rank__lte=EVIDENCE_ATTEMPTS_PER_SENTENCE)
         .values("pk")
     )
-    rows = (
-        AttemptPhone.objects.filter(word__attempt_id__in=recent)
-        .order_by()
-        .values(
-            "expected",
-            "word__attempt_id",
-            "word__attempt__unit__revision__reading_text_id",
-            "word__attempt__unit__position",
-        )
-        .annotate(
-            assessed=Count("pk"),
-            flagged=Count("pk", filter=Q(acceptance_probability__lt=REVIEW_ACCEPTANCE_THRESHOLD)),
-        )
+    rows = AttemptSoundEvidence.objects.filter(attempt_id__in=recent).values_list(
+        "attempt__unit_id", "sound_counts"
     )
     evidence: dict[str, _Evidence] = {}
-    for row in rows:
-        sample = evidence.setdefault(row["expected"], _Evidence())
-        sample.assessed += row["assessed"]
-        sample.flagged += row["flagged"]
-        if row["flagged"]:
-            sample.flagged_attempts += 1
-            sample.flagged_sentences.add(
-                (
-                    row["word__attempt__unit__revision__reading_text_id"],
-                    row["word__attempt__unit__position"],
-                )
-            )
+    for unit_id, sound_counts in rows:
+        for sound, counts in sound_counts.items():
+            sample = evidence.setdefault(sound, _Evidence())
+            sample.assessed += counts["assessed"]
+            sample.flagged += counts["flagged"]
+            if counts["flagged"]:
+                sample.flagged_attempts += 1
+                sample.flagged_sentences.add(unit_id)
 
     ranked = sorted(
         evidence.items(),
@@ -113,7 +103,6 @@ def _recommend(attempts: QuerySet[Attempt], version: str) -> Drill | None:
             item[0],
         ),
     )
-    published = current_revisions().select_related("reading_text")
     for sound, sample in ranked:
         if (
             sample.flagged_attempts < MIN_FLAGGED_ATTEMPTS
@@ -121,14 +110,14 @@ def _recommend(attempts: QuerySet[Attempt], version: str) -> Drill | None:
         ):
             continue
         drill = (
-            published.filter(target_sounds__contains=[sound])
+            eligible_readings.filter(target_sounds__contains=[sound])
             .annotate(unit_count=Count("units"))
             .order_by("-unit_count", "title", "pk")
             .first()
         )
         if drill is not None:
             return Drill(
-                slug=drill.reading_text.slug,
+                slug=drill.slug,
                 title=drill.title,
                 sound=sound,
                 flagged_attempts=sample.flagged_attempts,
@@ -151,7 +140,7 @@ def _trends(attempts: QuerySet[Attempt]) -> list[ScoreTrend]:
             attempts.filter(
                 unit_id=group["unit_id"],
                 scoring_version=group["scoring_version"],
-            ).select_related("unit__revision")[:12]
+            ).select_related("unit__reading_text")[:12]
         )
         if recent:
             trends.append(
@@ -163,12 +152,21 @@ def _trends(attempts: QuerySet[Attempt]) -> list[ScoreTrend]:
     return trends
 
 
-def recommendation_for(attempts: QuerySet[Attempt], *, now: datetime) -> Drill | None:
+def recommendation_for(
+    attempts: QuerySet[Attempt],
+    *,
+    now: datetime,
+    eligible_readings: QuerySet[ReadingText] | None = None,
+) -> Drill | None:
     latest_version = attempts.values_list("scoring_version", flat=True).first()
     if latest_version is None:
         return None
+    if eligible_readings is None:
+        eligible_readings = ReadingText.objects.filter(published_at__isnull=False)
     return _recommend(
-        attempts.filter(created_at__gte=now - timedelta(days=EVIDENCE_DAYS)), latest_version
+        attempts.filter(created_at__gte=now - timedelta(days=SOUND_EVIDENCE_DAYS)),
+        latest_version,
+        eligible_readings,
     )
 
 

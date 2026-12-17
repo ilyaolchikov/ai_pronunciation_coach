@@ -12,13 +12,12 @@ from pronunciation_coach.pronunciada_analysis import PronunciadaAnalyzer, verify
 @lru_cache(maxsize=2)
 def get_analyzer(
     cache_dir: Path = DEFAULT_PRONUNCIADA_CACHE,
-    precision: str = "int8",
     threads: int = 4,
 ) -> PronunciadaAnalyzer:
     os.environ["PRONUNCIADA_CACHE"] = str(cache_dir.resolve())
-    analyzer = PronunciadaAnalyzer.create(precision=precision, threads=threads)
+    analyzer = PronunciadaAnalyzer.create(threads=threads)
     try:
-        verify_pronunciada_assets(cache_dir, precision)
+        verify_pronunciada_assets(cache_dir)
     except ValueError as error:
         raise CoachError(
             ErrorCode.MODEL_UNAVAILABLE, "Pronunciada model assets are missing or invalid"

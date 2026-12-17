@@ -14,14 +14,14 @@ from pronunciation_coach.audio import detect_speech_region, load_audio
 from pronunciation_coach.config import MAX_AUDIO_BYTES
 from pronunciation_coach.errors import CoachError, ErrorCode
 from pronunciation_coach.runtime import get_analyzer
-from pronunciation_coach.schemas import AnalysisResult, WordStatus
+from pronunciation_coach.schemas import AnalysisResult, WordPlayback, WordStatus
 from pronunciation_coach.web.accounts.api import router as accounts_router
 from pronunciation_coach.web.accounts.models import User
 from pronunciation_coach.web.library.api import router as library_router
 from pronunciation_coach.web.library.models import PracticeUnit
 from pronunciation_coach.web.practice.history import HistoryItem, history_for
 from pronunciation_coach.web.practice.home import PracticeHome, practice_home_for
-from pronunciation_coach.web.practice.models import Attempt, AttemptWord
+from pronunciation_coach.web.practice.models import Attempt
 from pronunciation_coach.web.practice.persistence import find_attempt, save_attempt
 from pronunciation_coach.web.practice.progress import Progress, progress_for
 
@@ -37,12 +37,13 @@ api.add_router("/practice", practice)
 class WordHighlight(Schema):
     text: str
     status: WordStatus
+    playback: WordPlayback | None
 
 
 class Metrics(Schema):
-    accuracy: float | None
-    fluency: float | None
-    completeness: float | None
+    accuracy: float | None = None
+    fluency: float | None = None
+    completeness: float | None = None
 
 
 class SavedScored(Schema):
@@ -103,8 +104,7 @@ def _analyze_recording(
         return get_analyzer().analyze_text(
             unit.text,
             audio,
-            prompt_id=unit.revision.reading_text.slug,
-            prompt_version=unit.revision.number,
+            prompt_id=unit.reading_text.slug,
         )
     except CoachError as error:
         return _audio_problem(error)
@@ -121,8 +121,8 @@ def _retry(result: AnalysisResult) -> Retry:
 
 def _published_unit(unit_id: int) -> PracticeUnit | None:
     return (
-        PracticeUnit.objects.select_related("revision__reading_text")
-        .filter(pk=unit_id, revision__published_at__isnull=False)
+        PracticeUnit.objects.select_related("reading_text")
+        .filter(pk=unit_id, reading_text__published_at__isnull=False)
         .first()
     )
 
@@ -137,12 +137,14 @@ def practice_unit(request: HttpRequest, unit_id: int) -> PublishedUnit | Status[
     if unit is None:
         return _unit_unavailable()
     unit_ids = list(
-        PracticeUnit.objects.filter(revision=unit.revision).values_list("pk", flat=True)
+        PracticeUnit.objects.filter(reading_text_id=unit.reading_text_id).values_list(
+            "pk", flat=True
+        )
     )
     return PublishedUnit(
         text=unit.text,
-        title=unit.revision.title,
-        slug=unit.revision.reading_text.slug,
+        title=unit.reading_text.title,
+        slug=unit.reading_text.slug,
         position=unit.position,
         unit_count=len(unit_ids),
         next_unit_id=unit_ids[unit.position] if unit.position < len(unit_ids) else None,
@@ -158,18 +160,29 @@ def _saved_feedback(attempt: Attempt, unit_id: int) -> SavedScored | Status[Prob
         )
     return SavedScored(
         score=attempt.score,
-        previous_score=attempt.previous_score,
+        previous_score=None,
+        metrics=Metrics(),
+        words=[],
+        tips=[attempt.tip] if attempt.tip is not None else [],
+        issues=(),
+    )
+
+
+def _current_feedback(result: AnalysisResult, previous_score: float | None) -> SavedScored:
+    return SavedScored(
+        score=result.sentence.practice_score,
+        previous_score=previous_score,
         metrics=Metrics(
-            accuracy=attempt.accuracy,
-            fluency=attempt.fluency,
-            completeness=attempt.completeness,
+            accuracy=result.sentence.accuracy,
+            fluency=result.sentence.fluency,
+            completeness=result.sentence.completeness,
         ),
         words=[
-            WordHighlight(text=word.text, status=WordStatus(word.status))
-            for word in AttemptWord.objects.filter(attempt=attempt)
+            WordHighlight(text=word.text, status=word.status, playback=word.playback)
+            for word in result.words
         ],
-        tips=attempt.tips,
-        issues=tuple(attempt.issues),
+        tips=[tip.text for tip in result.coaching],
+        issues=result.audio_quality.issues,
     )
 
 
@@ -198,12 +211,14 @@ def submit_attempt(
         return result
     if result.audio_quality.retry_recommended:
         return _retry(result)
-    attempt = save_attempt(user, unit, submission_id, result)
-    if attempt is None:
+    saved = save_attempt(user, unit, submission_id, result)
+    if saved is None:
         return Status(
             401, Problem(code="signed_out", message="Sign in again to save your practice.")
         )
-    return _saved_feedback(attempt, unit_id)
+    if not saved.created:
+        return _saved_feedback(saved.attempt, unit_id)
+    return _current_feedback(result, saved.previous_score)
 
 
 @practice.get("/history", response=list[HistoryItem])

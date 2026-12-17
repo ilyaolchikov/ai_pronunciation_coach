@@ -1,14 +1,17 @@
+import json
+from pathlib import Path
+from unittest.mock import patch
+
 import pytest
 
 from pronunciation_coach.errors import CoachError, ErrorCode
-from pronunciation_coach.prompts import get_prompt, load_prompts
+from pronunciation_coach.prompts import get_prompt, load_catalogue, load_prompts
 
 
-def test_loads_twenty_five_versioned_prompts() -> None:
+def test_loads_twenty_five_prompts() -> None:
     prompts = load_prompts()
 
     assert len(prompts) == 25
-    assert {prompt.catalogue_version for prompt in prompts} == {2}
     assert {prompt.id for prompt in prompts} == {
         "thought-about-it",
         "she-sells-seashells",
@@ -44,3 +47,27 @@ def test_unknown_prompt_has_stable_error() -> None:
 
     assert captured.value.code is ErrorCode.PROMPT_UNKNOWN
     assert str(captured.value) == "Unknown prompt: missing"
+
+
+def test_catalogue_rejects_slug_shared_by_sentence_and_passage(tmp_path: Path) -> None:
+    reading = {
+        "slug": "practice",
+        "title": "Practice",
+        "difficulty": "beginner",
+        "target_sounds": [],
+        "lines": ["First sentence."],
+    }
+    catalogue = {
+        "catalogue_version": 2,
+        "locale": "en-us",
+        "readings": [reading, {**reading, "lines": ["First sentence.", "Second sentence."]}],
+    }
+    (tmp_path / "readings.json").write_text(json.dumps(catalogue), encoding="utf-8")
+
+    with (
+        patch("pronunciation_coach.prompts.files", return_value=tmp_path),
+        pytest.raises(CoachError, match="Reading slugs must be unique") as captured,
+    ):
+        load_catalogue()
+
+    assert captured.value.code is ErrorCode.CATALOGUE_INVALID

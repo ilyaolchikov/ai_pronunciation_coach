@@ -84,10 +84,11 @@ main { width: min(100% - 2rem, 46rem); margin: clamp(1.75rem, 5vw, 3.5rem) auto 
 [data-score-band="no_problem_detected"] { --score-bg: #e2f3e8; --score-ink: #15583d; --score-line: #bddbc9; }
 [data-score-band="warning"] { --score-bg: #fff0c4; --score-ink: #684800; --score-line: #ead080; }
 [data-score-band="review"] { --score-bg: #fbe3e3; --score-ink: #842f33; --score-line: #e8babc; }
-mark[data-score-band] { background: var(--score-bg); color: var(--score-ink); text-underline-offset: 0.14em; }
-mark[data-score-band="warning"] { text-decoration: underline dotted; }
-mark[data-score-band="review"] { text-decoration: underline; }
-.prompt mark { border-radius: 0.12em; }
+mark[data-score-band], .word-playback { background: var(--score-bg); color: var(--score-ink); text-underline-offset: 0.14em; }
+mark[data-score-band="warning"], .word-playback[data-score-band="warning"] { text-decoration: underline dotted; }
+mark[data-score-band="review"], .word-playback[data-score-band="review"] { text-decoration: underline; }
+.prompt mark, .word-playback { border-radius: 0.12em; }
+.word-playback { display: inline; min-height: 0; padding: 0; border: 0; font: inherit; letter-spacing: inherit; }
 .word-score-key { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; margin: 0 0 0.75rem; padding: 0; list-style: none; font-size: 0.85rem; }
 .word-score-key mark { display: inline-block; border-radius: 0.35rem; padding: 0.15rem 0.5rem; }
 .recording-preview { margin-top: 0.85rem; }

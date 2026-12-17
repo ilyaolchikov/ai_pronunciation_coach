@@ -1,4 +1,4 @@
-"""Public, read-only access to the latest published revision of each text."""
+"""Public, read-only access to published readings."""
 
 from typing import Literal, cast
 
@@ -7,8 +7,7 @@ from django.http import HttpRequest
 from ninja import Router, Schema
 from ninja.responses import Status
 
-from pronunciation_coach.web.library.models import Difficulty, PracticeUnit, ReadingRevision
-from pronunciation_coach.web.library.services import current_revisions
+from pronunciation_coach.web.library.models import Difficulty, PracticeUnit, ReadingText
 
 router = Router()
 
@@ -42,12 +41,12 @@ class NotFound(Schema):
     message: str
 
 
-def _summary(revision: ReadingRevision, unit_count: int, first_unit_id: int | None) -> TextSummary:
+def _summary(reading: ReadingText, unit_count: int, first_unit_id: int | None) -> TextSummary:
     return TextSummary(
-        slug=revision.reading_text.slug,
-        title=revision.title,
-        difficulty=revision.difficulty,
-        target_sounds=revision.target_sounds,
+        slug=reading.slug,
+        title=reading.title,
+        difficulty=reading.difficulty,
+        target_sounds=reading.target_sounds,
         unit_count=unit_count,
         first_unit_id=first_unit_id,
     )
@@ -60,18 +59,16 @@ def list_texts(
     length: Literal["sentence", "passage"] | None = None,
     target_sound: str | None = None,
 ) -> LibraryList:
-    current = current_revisions()
+    published = ReadingText.objects.filter(published_at__isnull=False)
     target_sounds = sorted(
-        {sound for sounds in current.values_list("target_sounds", flat=True) for sound in sounds}
+        {sound for sounds in published.values_list("target_sounds", flat=True) for sound in sounds}
     )
     first_unit = (
-        PracticeUnit.objects.filter(revision_id=OuterRef("pk"))
+        PracticeUnit.objects.filter(reading_text_id=OuterRef("pk"))
         .order_by("position")
         .values("pk")[:1]
     )
-    filtered = current.select_related("reading_text").annotate(
-        unit_count=Count("units"), first_unit_id=Subquery(first_unit)
-    )
+    filtered = published.annotate(unit_count=Count("units"), first_unit_id=Subquery(first_unit))
     if difficulty is not None:
         filtered = filtered.filter(difficulty=difficulty)
     if length == "sentence":
@@ -83,11 +80,11 @@ def list_texts(
     return LibraryList(
         texts=[
             _summary(
-                revision,
-                cast(int, vars(revision)["unit_count"]),
-                cast(int | None, vars(revision)["first_unit_id"]),
+                reading,
+                cast(int, vars(reading)["unit_count"]),
+                cast(int | None, vars(reading)["first_unit_id"]),
             )
-            for revision in filtered.order_by("title", "reading_text__slug")
+            for reading in filtered.order_by("title", "slug")
         ],
         target_sounds=target_sounds,
     )
@@ -95,10 +92,8 @@ def list_texts(
 
 @router.get("/texts/{slug}", response={200: TextDetail, 404: NotFound})
 def get_text(request: HttpRequest, slug: str) -> TextDetail | Status[NotFound]:
-    revision = (
-        current_revisions().select_related("reading_text").filter(reading_text__slug=slug).first()
-    )
-    if revision is None:
+    reading = ReadingText.objects.filter(slug=slug, published_at__isnull=False).first()
+    if reading is None:
         return Status(404, NotFound(message="This reading text is unavailable."))
     units = [
         Unit(
@@ -107,8 +102,8 @@ def get_text(request: HttpRequest, slug: str) -> TextDetail | Status[NotFound]:
             text=unit.text,
             reference_audio_url=unit.reference_audio_url or None,
         )
-        for unit in PracticeUnit.objects.filter(revision=revision)
+        for unit in PracticeUnit.objects.filter(reading_text=reading)
     ]
     return TextDetail(
-        **_summary(revision, len(units), units[0].id if units else None).model_dump(), units=units
+        **_summary(reading, len(units), units[0].id if units else None).model_dump(), units=units
     )

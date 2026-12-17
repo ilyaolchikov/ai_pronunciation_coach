@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { soundLabel } from "./coaching";
+import { REFERENCE_PLAYBACK_RATE, soundLabel } from "./coaching";
 
 type TextSummary = {
   slug: string;
@@ -143,6 +143,7 @@ export function LibraryText({ slug }: { slug: string }) {
               {unit.reference_audio_url && <audio
                 controls preload="none" src={unit.reference_audio_url}
                 aria-label={`Reference pronunciation for sentence ${unit.position}`}
+                onLoadedMetadata={(event) => { event.currentTarget.playbackRate = REFERENCE_PLAYBACK_RATE; }}
               />}
             </li>
           ))}

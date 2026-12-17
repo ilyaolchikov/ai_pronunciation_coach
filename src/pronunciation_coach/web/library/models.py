@@ -31,18 +31,6 @@ class ReadingText(models.Model):
         ],
     )
 
-    def __str__(self) -> str:
-        return self.slug
-
-
-class ReadingRevision(models.Model):
-    reading_text_id: int
-    reading_text: models.ForeignKey[ReadingText, ReadingText] = models.ForeignKey(
-        ReadingText, on_delete=models.PROTECT, related_name="revisions"
-    )
-    number: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(
-        editable=False, validators=[MinValueValidator(1)]
-    )
     title: models.CharField[str, str] = models.CharField(max_length=160)
     difficulty: models.CharField[str, str] = models.CharField(
         max_length=20, choices=Difficulty.choices
@@ -57,23 +45,14 @@ class ReadingRevision(models.Model):
         null=True, editable=False
     )
 
-    class Meta:
-        constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.UniqueConstraint(
-                fields=["reading_text", "number"], name="unique_reading_revision"
-            ),
-            models.CheckConstraint(
-                condition=models.Q(number__gte=1), name="positive_reading_revision"
-            ),
-        ]
-
     def __str__(self) -> str:
-        return f"{self.title} (r{self.number})"
+        return self.title
 
 
 class PracticeUnit(models.Model):
-    revision: models.ForeignKey[ReadingRevision, ReadingRevision] = models.ForeignKey(
-        ReadingRevision, on_delete=models.CASCADE, related_name="units"
+    reading_text_id: int
+    reading_text: models.ForeignKey[ReadingText, ReadingText] = models.ForeignKey(
+        ReadingText, on_delete=models.CASCADE, related_name="units"
     )
     position: models.PositiveIntegerField[int, int] = models.PositiveIntegerField(
         validators=[MinValueValidator(1)]
@@ -88,7 +67,7 @@ class PracticeUnit(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             # Allow two admin inline rows to swap positions in one save.
             models.UniqueConstraint(
-                fields=["revision", "position"],
+                fields=["reading_text", "position"],
                 name="unique_unit_position",
                 deferrable=models.Deferrable.DEFERRED,
             ),

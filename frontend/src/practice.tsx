@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { getPracticeUnit, score, type Feedback, type PracticeUnit } from "./api";
-import { learnerTip, repeatWord } from "./coaching";
-import { microphoneMessage, record, recordingToWav } from "./recording";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { getPracticeUnit, score, type Feedback, type PracticeUnit, type WordPlayback } from "./api";
+import { learnerTip, REFERENCE_PLAYBACK_RATE, repeatWord } from "./coaching";
+import { createWordPlayer, microphoneMessage, record, recordingToWav } from "./recording";
 
 type Scored = Extract<Feedback, { status: "scored" }>;
 type ScoreBand = Scored["words"][number]["status"];
@@ -19,12 +19,17 @@ function overallScoreBand(score: number): ScoreBand {
   return "no_problem_detected";
 }
 
-function Prompt({ text, result }: { text: string; result?: Scored }) {
+function Prompt({ text, result, onPlayWord }: {
+  text: string;
+  result?: Scored;
+  onPlayWord?: (playback: WordPlayback) => void;
+}) {
   const plainPrompt = <h1 className="prompt">{text}</h1>;
   if (!result?.words.length) return plainPrompt;
 
   const highlights: ReactNode[] = [];
   const hasWordText = /[\p{L}\p{M}\p{N}]/u;
+  let hasPlayableWords = false;
   let end = 0;
   for (const word of result.words) {
     // Use the scorer's tokens so abbreviations and numbers keep their original punctuation.
@@ -35,9 +40,18 @@ function Prompt({ text, result }: { text: string; result?: Scored }) {
     if (!match?.[0]) return plainPrompt;
     const between = text.slice(end, match.index);
     if (hasWordText.test(between)) return plainPrompt;
-    highlights.push(between, <mark key={match.index} data-score-band={word.status}>
-      {match[0]}<span className="visually-hidden"> ({wordStatusLabels[word.status]})</span>
-    </mark>);
+    const { playback } = word;
+    const label = wordStatusLabels[word.status];
+    if (playback && onPlayWord) {
+      hasPlayableWords = true;
+      highlights.push(between, <button key={match.index} type="button" className="word-playback"
+        data-score-band={word.status} aria-label={`Play your recording of ${match[0]} (${label})`}
+        onClick={() => onPlayWord(playback)}>{match[0]}</button>);
+    } else {
+      highlights.push(between, <mark key={match.index} data-score-band={word.status}>
+        {match[0]}<span className="visually-hidden"> ({label})</span>
+      </mark>);
+    }
     end = pattern.lastIndex;
   }
   const remainder = text.slice(end);
@@ -45,6 +59,7 @@ function Prompt({ text, result }: { text: string; result?: Scored }) {
 
   return <>
     <h1 className="prompt">{highlights}{remainder}</h1>
+    {hasPlayableWords && <p className="hint">Select a word to hear it in your recording.</p>}
     <ul className="word-score-key" aria-label="Word highlight key">
       {Object.entries(wordStatusLabels)
         .filter(([status]) => result.words.some((word) => word.status === status))
@@ -94,6 +109,7 @@ const wordList = new Intl.ListFormat("en", { type: "conjunction" });
 
 function Coaching({ feedback, children }: { feedback?: Feedback; children: ReactNode }) {
   const scored = feedback?.status === "scored" ? feedback : undefined;
+  const summaryOnly = scored?.words.length === 0;
   const flagged = scored?.words.filter((word) => word.status !== "no_problem_detected") ?? [];
   const [tip, ...moreTips] = scored?.tips ?? [];
   const firstWord = tip ? undefined : (flagged.find((word) => word.status === "review") ?? flagged[0])?.text;
@@ -115,7 +131,7 @@ function Coaching({ feedback, children }: { feedback?: Feedback; children: React
       </>}
       {scored && <>
         <div className="feedback-heading">
-          <h2>{cue ? "Practice result" : "Nice work"}</h2>
+          <h2>{summaryOnly ? "Practice saved" : cue ? "Practice result" : "Nice work"}</h2>
           <div className="result-score">
             <span className="result-score-label">Practice score</span>
             <div><strong>{scored.score.toFixed(1)}</strong> / 10</div>
@@ -124,10 +140,11 @@ function Coaching({ feedback, children }: { feedback?: Feedback; children: React
             </span>}
           </div>
         </div>
+        {summaryOnly && <p>Your score was saved. You can still listen to the full recording.</p>}
         {cue ? <div className="feedback-cue">
           <h3>Try this next</h3>
           <p>{cue}</p>
-        </div> : <p>The coach found no words to work on in this recording.</p>}
+        </div> : !summaryOnly && <p>The coach found no words to work on in this recording.</p>}
       </>}
     </div>
     <div className={feedback ? "recording-controls recording-controls-result" : "recording-controls"}>
@@ -165,8 +182,25 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
   const activeRecording = useRef<Awaited<ReturnType<typeof record>> | null>(null);
   const submissionId = useRef<string | null>(null);
   const reference = useRef<HTMLAudioElement>(null);
+  const spokenReference = useRef<SpeechSynthesisUtterance | null>(null);
+  const recordingPreview = useRef<HTMLAudioElement>(null);
+  const wordPlayer = useRef<ReturnType<typeof createWordPlayer> | null>(null);
   const lifetime = useRef<AbortSignal | null>(null);
   const busy = phase !== "idle";
+
+  const stopReference = useCallback(() => {
+    reference.current?.pause();
+    if (spokenReference.current) {
+      spokenReference.current = null;
+      window.speechSynthesis.cancel();
+    }
+    setListening(false);
+  }, []);
+
+  const closeWordPlayer = useCallback(() => {
+    wordPlayer.current?.close();
+    wordPlayer.current = null;
+  }, []);
 
   useEffect(() => {
     onBusyChange?.(busy);
@@ -183,8 +217,10 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
     return () => {
       controller.abort();
       activeRecording.current?.cancel();
+      stopReference();
+      closeWordPlayer();
     };
-  }, [unitId, queuedUnit]);
+  }, [unitId, queuedUnit, stopReference, closeWordPlayer]);
 
   useEffect(() => {
     if (!audio) {
@@ -197,15 +233,84 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
   }, [audio]);
 
   function chooseAudio(next: Blob | undefined) {
+    closeWordPlayer();
     submissionId.current = null;
     setAudio(next);
   }
 
+  function stopPlayback() {
+    stopReference();
+    wordPlayer.current?.stop();
+    recordingPreview.current?.pause();
+  }
+
+  async function playWord(playback: WordPlayback) {
+    if (!audio || busy) return;
+    stopReference();
+    recordingPreview.current?.pause();
+    setError("");
+    try {
+      const player = wordPlayer.current ??= createWordPlayer(audio);
+      await player.play(playback);
+    } catch {
+      setError("Couldn’t play that word. You can still listen to the full recording.");
+    }
+  }
+
+  function toggleReference() {
+    if (!unit || busy) return;
+    const player = reference.current;
+    if (spokenReference.current || (player && !player.paused)) {
+      stopReference();
+      return;
+    }
+
+    setError("");
+    wordPlayer.current?.stop();
+    if (player) {
+      recordingPreview.current?.pause();
+      player.playbackRate = REFERENCE_PLAYBACK_RATE;
+      void player.play().catch((error: unknown) => {
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          setError("Couldn’t play the example.");
+        }
+      });
+      return;
+    }
+
+    const synthesis = window.speechSynthesis;
+    if (!synthesis || typeof window.SpeechSynthesisUtterance !== "function") {
+      setError("This browser doesn’t support synthesized examples.");
+      return;
+    }
+
+    const utterance = new SpeechSynthesisUtterance(unit.text);
+    utterance.lang = "en-US";
+    utterance.rate = REFERENCE_PLAYBACK_RATE;
+
+    function finish(failed: boolean) {
+      if (spokenReference.current !== utterance) return;
+      spokenReference.current = null;
+      setListening(false);
+      if (failed) setError("Couldn’t play the synthesized example.");
+    }
+
+    utterance.onend = () => finish(false);
+    utterance.onerror = () => finish(true);
+    recordingPreview.current?.pause();
+    spokenReference.current = utterance;
+    setListening(true);
+    try {
+      synthesis.speak(utterance);
+    } catch {
+      finish(true);
+    }
+  }
+
   async function start() {
     const signal = lifetime.current;
-    reference.current?.pause();
+    stopPlayback();
     setError("");
-    setFeedback(undefined);
     setPhase("permission");
     try {
       const session = await record(
@@ -231,6 +336,7 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
       }
       activeRecording.current = session;
       chooseAudio(undefined);
+      setFeedback(undefined);
       setPhase("recording");
     } catch (error) {
       if (signal?.aborted) return;
@@ -241,7 +347,7 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
 
   async function analyze() {
     if (!audio || !csrfToken) return;
-    reference.current?.pause();
+    stopPlayback();
     setPhase("scoring");
     setError("");
     try {
@@ -271,6 +377,9 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
     permission: "Waiting for microphone…", recording: "Stop recording", preparing: "Preparing…",
     scoring: "Checking…", idle: feedback ? "Record again" : audio ? "Check pronunciation" : "Start recording",
   }[phase];
+  const exampleLabel = unit?.reference_audio_url
+    ? (listening ? "Pause example" : "Listen to example")
+    : (listening ? "Stop example" : "Listen to synthesized example");
 
   return <section className="practice" aria-label="Pronunciation practice">
     <div className="prompt-stage">
@@ -279,17 +388,15 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
         {details.unit_count > 1 && <span>Sentence {details.position} of {details.unit_count}</span>}
       </div> : <p className="hint">Read this aloud</p>)}
       <Prompt text={unit?.text ?? (error ? "Sentence unavailable" : "Loading sentence…")}
-        result={feedback?.status === "scored" ? feedback : undefined} />
-      {unit?.reference_audio_url && <>
+        result={feedback?.status === "scored" ? feedback : undefined}
+        onPlayWord={audio && !busy ? (playback) => void playWord(playback) : undefined} />
+      {unit?.reference_audio_url && (
         <audio ref={reference} preload="none" src={unit.reference_audio_url}
           onPlay={() => setListening(true)} onPause={() => setListening(false)} onEnded={() => setListening(false)} />
-        <button className="secondary" type="button" disabled={busy} onClick={() => {
-          const player = reference.current;
-          if (!player) return;
-          if (player.paused) void player.play().catch(() => setError("Couldn’t play the example."));
-          else player.pause();
-        }}>{listening ? "Pause example" : "Listen to example"}</button>
-      </>}
+      )}
+      {unit && <button className="secondary" type="button" disabled={busy} onClick={toggleReference}>
+        {exampleLabel}
+      </button>}
     </div>
     <Coaching feedback={feedback}>
       {phase === "recording" && <RecordingIndicator />}
@@ -311,7 +418,10 @@ export function Practice({ unitId, signedIn, canSignIn, csrfToken, queuedUnit, o
       </div>
       {preview && phase !== "recording" && <div className="recording-preview">
         <p className="hint">Your recording</p>
-        <audio aria-label="Your recording" controls src={preview} />
+        <audio ref={recordingPreview} aria-label="Your recording" controls src={preview} onPlay={() => {
+          stopReference();
+          wordPlayer.current?.stop();
+        }} />
       </div>}
       {!locked && !audio && phase === "idle" && !feedback && (
         <p className="hint">Read the sentence aloud. You have up to 15 seconds.</p>

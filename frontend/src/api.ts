@@ -1,11 +1,13 @@
 type WordStatus = "no_problem_detected" | "warning" | "review";
 
+export type WordPlayback = { start_ms: number; end_ms: number };
+
 export type Feedback =
   | {
       status: "scored";
       score: number;
       metrics: { accuracy: number | null; fluency: number | null; completeness: number | null };
-      words: { text: string; status: WordStatus }[];
+      words: { text: string; status: WordStatus; playback?: WordPlayback | null }[];
       tips: string[];
       issues: string[];
       previous_score?: number | null;

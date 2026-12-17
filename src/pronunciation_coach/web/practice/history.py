@@ -11,7 +11,6 @@ class HistoryItem(Schema):
     unit_id: int
     title: str
     text: str
-    revision: int
     score: float
     created_at: datetime
 
@@ -20,14 +19,13 @@ def history_item(attempt: Attempt) -> HistoryItem:
     return HistoryItem(
         id=attempt.pk,
         unit_id=attempt.unit_id,
-        title=attempt.unit.revision.title,
+        title=attempt.unit.reading_text.title,
         text=attempt.unit.text,
-        revision=attempt.unit.revision.number,
         score=attempt.score,
         created_at=attempt.created_at,
     )
 
 
 def history_for(user: User, limit: int = 20) -> list[HistoryItem]:
-    attempts = Attempt.objects.filter(user=user).select_related("unit__revision")
+    attempts = Attempt.objects.filter(user=user).select_related("unit__reading_text")
     return [history_item(attempt) for attempt in attempts[:limit]]

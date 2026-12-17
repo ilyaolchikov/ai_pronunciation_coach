@@ -51,7 +51,7 @@ function ScoreChart({ trends, timezone }: { trends: Trend[]; timezone: string })
           {trends.map(({ position, attempts }, index) => {
             const latest = attempts[attempts.length - 1];
             return <option key={latest.id} value={index}>
-              {latest.title} · Sentence {position} · Revision {latest.revision} · {formatter.format(new Date(latest.created_at))}
+              {latest.title} · Sentence {position} · {formatter.format(new Date(latest.created_at))}
             </option>;
           })}
         </select>
